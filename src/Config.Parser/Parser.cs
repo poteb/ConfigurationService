@@ -25,7 +25,8 @@ public class Parser : IParser
 
     /// <summary>Parses the specified configuration. Will do some pre- and post-processing.</summary>
     public async Task<string> Parse(string json, string application, string environment, Action<string> problems,
-        CancellationToken cancellationToken, string encryptionKey, string rootId = "")
+        CancellationToken cancellationToken, string encryptionKey, string rootId = "",
+        Func<string, string, string> redactPlaceholder = null)
     {
         // Pre-process
         if (string.IsNullOrWhiteSpace(json))
@@ -54,10 +55,11 @@ public class Parser : IParser
         }
 
         // Process
-        await HandleToken(root, dbApplication.Id, dbEnvironment.Id, problems, cancellationToken, rootId, new Dictionary<KeyValuePair<string, string>, int>(), encryptionKey);
+        var redaction = redactPlaceholder == null ? null : new Redaction(redactPlaceholder);
+        await HandleToken(root, dbApplication.Id, dbEnvironment.Id, problems, cancellationToken, rootId, new Dictionary<KeyValuePair<string, string>, int>(), encryptionKey, redaction);
 
         // Post process
-        MoveBaseChildrenToRoot(root);
+        MoveBaseChildrenToRoot(root, redaction);
         root.AddFirst(new JProperty("generated_timestamp_utc", DateTime.UtcNow.ToString("s")));
         return root.ToString();
     }
@@ -65,14 +67,14 @@ public class Parser : IParser
     /// <summary>Method for recursively handling the tokens in the json. There is no return value because the given token is changed with the resolved reference.</summary>
     /// <param name="sourceConfigurationId">Used to track what's happening.</param>
     [SuppressMessage("ReSharper", "InvalidXmlDocComment")]
-    private async Task HandleToken(JToken token, string application, string environment, Action<string> problems, CancellationToken cancellationToken, string sourceConfigurationId, Dictionary<KeyValuePair<string, string>, int> fetchedConfigurations, string encryptionKey)
+    private async Task HandleToken(JToken token, string application, string environment, Action<string> problems, CancellationToken cancellationToken, string sourceConfigurationId, Dictionary<KeyValuePair<string, string>, int> fetchedConfigurations, string encryptionKey, Redaction redaction)
     {
         while (true)
         {
             // Recurse into children
             if (token.HasValues)
                 foreach (var child in token.Children())
-                    await HandleToken(child, application, environment, problems, cancellationToken, sourceConfigurationId, fetchedConfigurations, encryptionKey);
+                    await HandleToken(child, application, environment, problems, cancellationToken, sourceConfigurationId, fetchedConfigurations, encryptionKey, redaction);
 
             // Check token for different types
             if (token.Type != JTokenType.Property) return;
@@ -113,6 +115,22 @@ public class Parser : IParser
             if (string.IsNullOrWhiteSpace(configuration.Json))
             {
                 problems($"Reference could not be resolved, {match.Groups[0].Value}");
+                return;
+            }
+
+            // Agent mode: encrypted content is never decrypted, parsed or followed; it becomes a placeholder.
+            if (redaction != null && configuration.IsJsonEncrypted)
+            {
+                var placeholder = redaction.Placeholder(configurationName, match.Groups["field"].Value);
+                TrackingAction(sourceConfigurationId, configuration.HeaderId);
+                if (matchTypeParentheses)
+                {
+                    // Other references in the same string are still resolved on the next pass.
+                    jProp.Value = new JValue(value.Replace(match.Value, placeholder));
+                    continue;
+                }
+
+                jProp.Value = new JValue(placeholder);
                 return;
             }
 
@@ -161,10 +179,13 @@ public class Parser : IParser
     ///    }
     /// }
     /// </example>
-    private static void MoveBaseChildrenToRoot(JObject root)
+    /// <remarks>With redaction, a <c>Base</c> that resolved to a placeholder this parse produced stays in place.</remarks>
+    private static void MoveBaseChildrenToRoot(JObject root, Redaction redaction)
     {
         var baseObj = root.Property("Base") ?? root.Property("base");
         if (baseObj == null) return;
+        if (redaction != null && baseObj.Value.Type == JTokenType.String && redaction.Produced(baseObj.Value.Value<string>()))
+            return;
         foreach (var child in baseObj.Value.Children<JProperty>())
         {
             var existing = root.Property(child.Name);
@@ -173,5 +194,26 @@ public class Parser : IParser
         }
 
         baseObj.Remove();
+    }
+
+    /// <summary>Agent-mode redaction state of one parse: the placeholder function and the placeholders it produced.</summary>
+    private sealed class Redaction
+    {
+        private readonly Func<string, string, string> _placeholder;
+        private readonly HashSet<string> _produced = new(StringComparer.Ordinal);
+
+        public Redaction(Func<string, string, string> placeholder)
+        {
+            _placeholder = placeholder;
+        }
+
+        public string Placeholder(string headerName, string field)
+        {
+            var value = _placeholder(headerName, field);
+            _produced.Add(value);
+            return value;
+        }
+
+        public bool Produced(string value) => value != null && _produced.Contains(value);
     }
 }

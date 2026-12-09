@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
+using ModelContextProtocol;
 using pote.Config.Admin.Api.Auth;
+using pote.Config.Admin.Api.Mcp.Tools;
 using pote.Config.DataProvider.Interfaces;
 
 namespace pote.Config.Admin.Api.Mcp;
@@ -35,9 +37,14 @@ public static class McpServerSetup
 
         services.AddHttpContextAccessor();
         services.AddScoped<AgentContext>();
+        services.AddScoped<AgentReadService>();
         // Stateless: no tool needs server-to-client requests or MCP sessions, and Proposed Changes carry
-        // their own id, so an app-pool recycle never strands a session. Later tasks add WithTools<…>().
-        services.AddMcpServer().WithHttpTransport(o => o.Stateless = true);
+        // their own id, so an app-pool recycle never strands a session.
+        // Tool results use the SDK's own serializer options (McpJsonUtilities.DefaultOptions), never the
+        // ReferenceHandler.Preserve options that Program.cs sets for minimal APIs.
+        services.AddMcpServer()
+            .WithHttpTransport(o => o.Stateless = true)
+            .WithTools<ReadTools>(McpJsonUtilities.DefaultOptions);
         return services;
     }
 
