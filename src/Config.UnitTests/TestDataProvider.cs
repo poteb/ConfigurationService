@@ -116,6 +116,11 @@ public class TestDataProvider : IAdminDataProvider
         throw new System.NotImplementedException();
     }
 
+    public Task<bool> SetAgentsMayWrite(string id, bool value, System.Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
     public Task UpsertApplication(Application application, CancellationToken cancellationToken)
     {
         throw new System.NotImplementedException();

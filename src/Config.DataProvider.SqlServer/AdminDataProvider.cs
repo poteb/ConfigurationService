@@ -386,8 +386,9 @@ public class AdminDataProvider : IAdminDataProvider
 
     /// <summary>
     /// Takes the exclusive configuration write lock for the transaction (released at commit or
-    /// rollback). Every configuration write takes it first, so writes are serialized; readers are
-    /// not blocked. Overridden in the SQLite-backed tests.
+    /// rollback). Every configuration, application, environment, "Agents may write" and settings
+    /// write takes it first, so writes are serialized; readers are not blocked. Overridden in the
+    /// SQLite-backed tests.
     /// </summary>
     protected internal virtual async Task AcquireConfigurationWriteLock(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
     {
@@ -402,42 +403,77 @@ public class AdminDataProvider : IAdminDataProvider
         if (rc < 0) throw new TimeoutException($"Could not take the configuration write lock (sp_getapplock returned {rc}).");
     }
 
+    // Application, environment, "Agents may write" and settings writes take the same write lock as
+    // configuration writes: the agent apply re-checks application ids, environment flags and
+    // EncryptAllJson under that lock, so every writer of them must take it.
+
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
     {
+        // Name only: "Agents may write" changes only through SetAgentsMayWrite.
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
         var existing = await conn.QueryFirstOrDefaultAsync<string>(
-            new CommandDefinition("SELECT [Id] FROM [Environments] WHERE [Id] = @Id", new { environment.Id }, cancellationToken: cancellationToken));
+            new CommandDefinition("SELECT [Id] FROM [Environments] WHERE [Id] = @Id", new { environment.Id }, transaction, cancellationToken: cancellationToken));
         if (existing != null)
-            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Environments] SET [Name] = @Name WHERE [Id] = @Id", new { environment.Id, environment.Name }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Environments] SET [Name] = @Name WHERE [Id] = @Id", new { environment.Id, environment.Name }, transaction, cancellationToken: cancellationToken));
         else
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Environments] ([Id], [Name]) VALUES (@Id, @Name)", new { environment.Id, environment.Name }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Environments] ([Id], [Name]) VALUES (@Id, @Name)", new { environment.Id, environment.Name }, transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task DeleteEnvironment(string id, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationEnvironments] WHERE [EnvironmentId] = @id", new { id }, cancellationToken: cancellationToken));
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretEnvironments] WHERE [EnvironmentId] = @id", new { id }, cancellationToken: cancellationToken));
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Environments] WHERE [Id] = @id", new { id }, cancellationToken: cancellationToken));
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationEnvironments] WHERE [EnvironmentId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretEnvironments] WHERE [EnvironmentId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Environments] WHERE [Id] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        var rows = await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE [Environments] SET [AgentsMayWrite] = @value WHERE [Id] = @id", new { id, value }, transaction, cancellationToken: cancellationToken));
+        if (rows == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        await audit(conn, transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public async Task UpsertApplication(Application application, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
         var existing = await conn.QueryFirstOrDefaultAsync<string>(
-            new CommandDefinition("SELECT [Id] FROM [Applications] WHERE [Id] = @Id", new { application.Id }, cancellationToken: cancellationToken));
+            new CommandDefinition("SELECT [Id] FROM [Applications] WHERE [Id] = @Id", new { application.Id }, transaction, cancellationToken: cancellationToken));
         if (existing != null)
-            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Applications] SET [Name] = @Name WHERE [Id] = @Id", new { application.Id, application.Name }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Applications] SET [Name] = @Name WHERE [Id] = @Id", new { application.Id, application.Name }, transaction, cancellationToken: cancellationToken));
         else
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Applications] ([Id], [Name]) VALUES (@Id, @Name)", new { application.Id, application.Name }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Applications] ([Id], [Name]) VALUES (@Id, @Name)", new { application.Id, application.Name }, transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task DeleteApplication(string id, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationApplications] WHERE [ApplicationId] = @id", new { id }, cancellationToken: cancellationToken));
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretApplications] WHERE [ApplicationId] = @id", new { id }, cancellationToken: cancellationToken));
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Applications] WHERE [Id] = @id", new { id }, cancellationToken: cancellationToken));
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationApplications] WHERE [ApplicationId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretApplications] WHERE [ApplicationId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Applications] WHERE [Id] = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<List<Application>> GetApplications(CancellationToken cancellationToken)
@@ -471,12 +507,15 @@ public class AdminDataProvider : IAdminDataProvider
     public async Task SaveSettings(Settings settings, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
         var existing = await conn.QueryFirstOrDefaultAsync<int?>(
-            new CommandDefinition("SELECT [Id] FROM [Settings] WHERE [Id] = 1", cancellationToken: cancellationToken));
+            new CommandDefinition("SELECT [Id] FROM [Settings] WHERE [Id] = 1", transaction: transaction, cancellationToken: cancellationToken));
         if (existing != null)
-            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Settings] SET [EncryptAllJson] = @EncryptAllJson WHERE [Id] = 1", new { settings.EncryptAllJson }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Settings] SET [EncryptAllJson] = @EncryptAllJson WHERE [Id] = 1", new { settings.EncryptAllJson }, transaction, cancellationToken: cancellationToken));
         else
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Settings] ([Id], [EncryptAllJson]) VALUES (1, @EncryptAllJson)", new { settings.EncryptAllJson }, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Settings] ([Id], [EncryptAllJson]) VALUES (1, @EncryptAllJson)", new { settings.EncryptAllJson }, transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken)

@@ -29,13 +29,24 @@ public interface IAdminDataProvider : IDataProvider
 
     //Task<Configuration> Update(Configuration configuration, CancellationToken cancellationToken);
     
+    /// <summary>Inserts an environment or renames it, under the write lock. Never changes "Agents may write".</summary>
     Task UpsertEnvironment(DbModel.Environment environment, CancellationToken cancellationToken);
+    /// <summary>Deletes an environment and its junction rows in one transaction under the write lock.</summary>
     Task DeleteEnvironment(string id, CancellationToken cancellationToken);
-    
+    /// <summary>
+    /// Sets "Agents may write" of an environment in one transaction: write lock, update,
+    /// <paramref name="audit"/> on the same connection and transaction, commit. Returns <c>false</c>
+    /// (nothing written) for an unknown id. When <paramref name="audit"/> throws, nothing is written.
+    /// </summary>
+    Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken);
+
+    /// <summary>Inserts an application or renames it, under the write lock.</summary>
     Task UpsertApplication(DbModel.Application application, CancellationToken cancellationToken);
+    /// <summary>Deletes an application and its junction rows in one transaction under the write lock.</summary>
     Task DeleteApplication(string id, CancellationToken cancellationToken);
-    
+
     Task<Settings> GetSettings(CancellationToken cancellationToken);
+    /// <summary>Saves the settings under the write lock.</summary>
     Task SaveSettings(Settings settings, CancellationToken cancellationToken);
     
     Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken);

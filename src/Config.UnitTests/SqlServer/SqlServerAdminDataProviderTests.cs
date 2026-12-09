@@ -1095,6 +1095,135 @@ public class SqlServerAdminDataProviderTests
         Assert.AreEqual(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretEnvironments] WHERE [EnvironmentId] = 'e1'"));
     }
 
+    [Test]
+    public async Task UpsertEnvironment_TakesWriteLock()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Staging" }, CancellationToken.None);
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Renamed" }, CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task UpsertEnvironment_ChangedName_KeepsAgentsMayWrite()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('e1', 'OldName', 1)");
+
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "NewName", AgentsMayWrite = false }, CancellationToken.None);
+
+        Assert.AreEqual("NewName", await conn.ExecuteScalarAsync<string>("SELECT [Name] FROM [Environments] WHERE [Id] = 'e1'"));
+        Assert.That(await AgentsMayWriteOf("e1"), Is.True);
+    }
+
+    [Test]
+    public async Task UpsertEnvironment_New_IgnoresAgentsMayWrite()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "New", AgentsMayWrite = true }, CancellationToken.None);
+
+        Assert.That(await AgentsMayWriteOf("e1"), Is.False);
+    }
+
+    [Test]
+    public async Task DeleteEnvironment_TakesWriteLock()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+
+        await _sut.DeleteEnvironment("e1", CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task DeleteEnvironment_FailureInLastStatement_LeavesJunctionRowsInPlace()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationEnvironments] ([ConfigurationId], [EnvironmentId]) VALUES ('c1', 'e1')");
+        await conn.ExecuteAsync("INSERT INTO [SecretEnvironments] ([SecretId], [EnvironmentId]) VALUES ('s1', 'e1')");
+        await conn.ExecuteAsync("CREATE TRIGGER [FailEnvironmentDelete] BEFORE DELETE ON [Environments] BEGIN SELECT RAISE(ABORT, 'delete refused'); END");
+
+        Assert.CatchAsync(() => _sut.DeleteEnvironment("e1", CancellationToken.None));
+
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Environments] WHERE [Id] = 'e1'"));
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationEnvironments] WHERE [EnvironmentId] = 'e1'"));
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretEnvironments] WHERE [EnvironmentId] = 'e1'"));
+    }
+
+    #endregion
+
+    #region SetAgentsMayWrite
+
+    private async Task<bool> AgentsMayWriteOf(string environmentId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        return await conn.ExecuteScalarAsync<bool>("SELECT [AgentsMayWrite] FROM [Environments] WHERE [Id] = @environmentId", new { environmentId });
+    }
+
+    [Test]
+    public async Task SetAgentsMayWrite_SetsFlag_RunsAuditOnSameTransaction_UnderLock()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        bool? seenFlag = null;
+        var seenLocks = -1;
+
+        var found = await _sut.SetAgentsMayWrite("e1", true, async (c, tx, ct) =>
+        {
+            seenLocks = _sut.WriteLockCount;
+            seenFlag = await c.ExecuteScalarAsync<bool>(new CommandDefinition("SELECT [AgentsMayWrite] FROM [Environments] WHERE [Id] = 'e1'", transaction: tx, cancellationToken: ct));
+        }, CancellationToken.None);
+
+        Assert.That(found, Is.True);
+        Assert.That(seenLocks, Is.EqualTo(1));
+        Assert.That(seenFlag, Is.True);
+        Assert.That(await AgentsMayWriteOf("e1"), Is.True);
+
+        await _sut.SetAgentsMayWrite("e1", false, (_, _, _) => Task.CompletedTask, CancellationToken.None);
+        Assert.That(await AgentsMayWriteOf("e1"), Is.False);
+    }
+
+    [Test]
+    public async Task SetAgentsMayWrite_UnknownId_ReturnsFalse_NoAudit()
+    {
+        var audited = false;
+
+        var found = await _sut.SetAgentsMayWrite("nope", true, (_, _, _) => { audited = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        Assert.That(found, Is.False);
+        Assert.That(audited, Is.False);
+    }
+
+    [Test]
+    public async Task SetAgentsMayWrite_AuditThrows_FlagUnchanged()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _sut.SetAgentsMayWrite("e1", true, (_, _, _) => throw new InvalidOperationException("audit failed"), CancellationToken.None));
+
+        Assert.That(await AgentsMayWriteOf("e1"), Is.False);
+    }
+
+    [Test]
+    public async Task SetAgentsMayWrite_WithRealAuditHandler_FlagAndAuditRowCommitTogether()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        var audit = new AuditLogHandler(_factory);
+
+        await _sut.SetAgentsMayWrite("e1", true,
+            (c, tx, ct) => audit.AuditLogInTransaction(c, tx, "Environment", "e1", "10.0.0.1", "admin1", null, "AgentsMayWriteChanged", "on"),
+            CancellationToken.None);
+
+        Assert.That(await AgentsMayWriteOf("e1"), Is.True);
+        var row = await conn.QuerySingleAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("Environment", (string)row.EntityType);
+        Assert.AreEqual("AgentsMayWriteChanged", (string)row.Action);
+        Assert.AreEqual("on", (string)row.Content);
+    }
+
     #endregion
 
     #region UpsertApplication / DeleteApplication
@@ -1136,6 +1265,42 @@ public class SqlServerAdminDataProviderTests
         Assert.AreEqual(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Applications] WHERE [Id] = 'a1'"));
         Assert.AreEqual(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationApplications] WHERE [ApplicationId] = 'a1'"));
         Assert.AreEqual(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretApplications] WHERE [ApplicationId] = 'a1'"));
+    }
+
+    [Test]
+    public async Task UpsertApplication_TakesWriteLock()
+    {
+        await _sut.UpsertApplication(new Application { Id = "a1", Name = "MyApp" }, CancellationToken.None);
+        await _sut.UpsertApplication(new Application { Id = "a1", Name = "Renamed" }, CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task DeleteApplication_TakesWriteLock()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a1', 'MyApp')");
+
+        await _sut.DeleteApplication("a1", CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task DeleteApplication_FailureInLastStatement_LeavesJunctionRowsInPlace()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a1', 'MyApp')");
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationApplications] ([ConfigurationId], [ApplicationId]) VALUES ('c1', 'a1')");
+        await conn.ExecuteAsync("INSERT INTO [SecretApplications] ([SecretId], [ApplicationId]) VALUES ('s1', 'a1')");
+        await conn.ExecuteAsync("CREATE TRIGGER [FailApplicationDelete] BEFORE DELETE ON [Applications] BEGIN SELECT RAISE(ABORT, 'delete refused'); END");
+
+        Assert.CatchAsync(() => _sut.DeleteApplication("a1", CancellationToken.None));
+
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Applications] WHERE [Id] = 'a1'"));
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationApplications] WHERE [ApplicationId] = 'a1'"));
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretApplications] WHERE [ApplicationId] = 'a1'"));
     }
 
     #endregion
@@ -1230,6 +1395,16 @@ public class SqlServerAdminDataProviderTests
 
         var val = await conn.ExecuteScalarAsync<int>("SELECT [EncryptAllJson] FROM [Settings] WHERE [Id] = 1");
         Assert.AreEqual(1, val);
+    }
+
+    [Test]
+    public async Task SaveSettings_TakesWriteLock()
+    {
+        await _sut.SaveSettings(new Settings { EncryptAllJson = true }, CancellationToken.None);
+        await _sut.SaveSettings(new Settings { EncryptAllJson = false }, CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(2));
+        Assert.That((await _sut.GetSettings(CancellationToken.None)).EncryptAllJson, Is.False);
     }
 
     #endregion

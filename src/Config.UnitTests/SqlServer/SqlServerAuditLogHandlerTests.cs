@@ -1,6 +1,4 @@
-﻿using System.Data;
-using System.Data.Common;
-using System.Threading;
+﻿using System;
 using System.Threading.Tasks;
 using Dapper;
 using NUnit.Framework;
@@ -9,19 +7,19 @@ using pote.Config.DataProvider.SqlServer;
 namespace pote.Config.UnitTests.SqlServer;
 
 /// <summary>
-/// Tests for SqlServer AuditLogHandler. Uses a SQLite-compatible factory that
-/// replaces GETUTCDATE() with datetime('now') since the production SQL is SQL Server specific.
+/// Tests for the SqlServer AuditLogHandler against the in-memory SQLite database. The handler's
+/// SQL is portable (the time is a parameter, not GETUTCDATE()), so no SQL rewriting is needed.
 /// </summary>
 [TestFixture]
 public class SqlServerAuditLogHandlerTests
 {
-    private SqliteCompatibleAuditLogFactory _factory = null!;
+    private InMemorySqlConnectionFactory _factory = null!;
     private AuditLogHandler _sut = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _factory = new SqliteCompatibleAuditLogFactory();
+        _factory = new InMemorySqlConnectionFactory();
         _sut = new AuditLogHandler(_factory);
     }
 
@@ -44,6 +42,32 @@ public class SqlServerAuditLogHandlerTests
         Assert.AreEqual("config content", (string)row.Content);
         Assert.AreEqual("tester", (string)row.Username);
         Assert.AreEqual("Insert", (string)row.Action);
+        Assert.IsNull((string?)row.TokenName);
+    }
+
+    [Test]
+    public async Task AuditLogConfiguration_WithTokenName_StoresTokenName()
+    {
+        await _sut.AuditLogConfiguration("cfg1", "10.0.0.1", "jdoe", "Insert", "config content", "laptop-claude");
+
+        var conn = await _factory.CreateOpenConnection();
+        var row = await conn.QueryFirstAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("Configuration", (string)row.EntityType);
+        Assert.AreEqual("jdoe", (string)row.Username);
+        Assert.AreEqual("laptop-claude", (string)row.TokenName);
+    }
+
+    [Test]
+    public async Task InsertAuditLog_WritesCreatedUtcFromServerClock()
+    {
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        await _sut.AuditLogEnvironment("env1", "10.0.0.2", "tester", "Insert", "env content");
+
+        var conn = await _factory.CreateOpenConnection();
+        var created = await conn.ExecuteScalarAsync<DateTime>("SELECT [CreatedUtc] FROM [AuditLog]");
+        Assert.That(created, Is.GreaterThanOrEqualTo(before));
+        Assert.That(created, Is.LessThanOrEqualTo(DateTime.UtcNow.AddSeconds(1)));
     }
 
     [Test]
@@ -58,6 +82,63 @@ public class SqlServerAuditLogHandlerTests
         Assert.AreEqual("admin1", (string)row.Username);
         Assert.AreEqual("UserCreated", (string)row.Action);
         Assert.AreEqual("anna", (string)row.Content);
+    }
+
+    [Test]
+    public async Task AuditLogToken_InsertsRowWithPersonalAccessTokenEntityType()
+    {
+        await _sut.AuditLogToken("00000000-0000-0000-0000-000000000002", "10.0.0.9", "jdoe", "TokenRevoked", "revoked by owner");
+
+        var conn = await _factory.CreateOpenConnection();
+        var row = await conn.QueryFirstAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("PersonalAccessToken", (string)row.EntityType);
+        Assert.AreEqual("00000000-0000-0000-0000-000000000002", (string)row.EntityId);
+        Assert.AreEqual("jdoe", (string)row.Username);
+        Assert.AreEqual("TokenRevoked", (string)row.Action);
+        Assert.AreEqual("revoked by owner", (string)row.Content);
+    }
+
+    [Test]
+    public async Task AuditLogInTransaction_WritesOnGivenTransaction_CommitsWithIt()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await _sut.AuditLogInTransaction(conn, tx, "Configuration", "h1", "10.0.0.1", "jdoe", "laptop-claude", "Insert", "content");
+            await tx.CommitAsync();
+        }
+
+        var row = await conn.QueryFirstAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("Configuration", (string)row.EntityType);
+        Assert.AreEqual("h1", (string)row.EntityId);
+        Assert.AreEqual("jdoe", (string)row.Username);
+        Assert.AreEqual("laptop-claude", (string)row.TokenName);
+        Assert.AreEqual("Insert", (string)row.Action);
+        Assert.AreEqual("content", (string)row.Content);
+    }
+
+    [Test]
+    public async Task AuditLogInTransaction_RollsBackWithTransaction()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await _sut.AuditLogInTransaction(conn, tx, "Environment", "e1", "10.0.0.1", "admin1", null, "AgentsMayWriteChanged", "on");
+            Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [AuditLog]", transaction: tx));
+            await tx.RollbackAsync();
+        }
+
+        Assert.AreEqual(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [AuditLog]"));
+    }
+
+    [Test]
+    public async Task AuditLogInTransaction_Failure_Throws()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        // EntityType is NOT NULL, so the insert fails; the caller must see the failure.
+        Assert.CatchAsync(() => _sut.AuditLogInTransaction(conn, tx, null!, "e1", "10.0.0.1", "admin1", null, "AgentsMayWriteChanged", "on"));
     }
 
     [Test]
@@ -122,80 +203,5 @@ public class SqlServerAuditLogHandlerTests
         var conn = await _factory.CreateOpenConnection();
         var count = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [AuditLog]");
         Assert.AreEqual(2, count);
-    }
-
-    /// <summary>
-    /// A factory that intercepts SQL commands to replace GETUTCDATE() with
-    /// SQLite-compatible datetime('now'), enabling the AuditLogHandler to
-    /// work against an in-memory SQLite database.
-    /// </summary>
-    private class SqliteCompatibleAuditLogFactory : InMemorySqlConnectionFactory
-    {
-        public override Task<DbConnection> CreateOpenConnection(CancellationToken cancellationToken = default)
-        {
-            var baseConn = base.CreateOpenConnection(cancellationToken).Result;
-            return Task.FromResult<DbConnection>(new SqlRewritingConnection(baseConn));
-        }
-
-        private class SqlRewritingConnection : DbConnection
-        {
-            private readonly DbConnection _inner;
-
-            public SqlRewritingConnection(DbConnection inner) { _inner = inner; }
-
-            public override string ConnectionString { get => _inner.ConnectionString!; set => _inner.ConnectionString = value; }
-            public override string Database => _inner.Database;
-            public override string DataSource => _inner.DataSource;
-            public override string ServerVersion => _inner.ServerVersion;
-            public override ConnectionState State => _inner.State;
-
-            public override void ChangeDatabase(string databaseName) => _inner.ChangeDatabase(databaseName);
-            public override void Close() { }
-            public override void Open() => _inner.Open();
-
-            protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
-                => _inner.BeginTransaction(isolationLevel);
-
-            protected override DbCommand CreateDbCommand()
-            {
-                var cmd = _inner.CreateCommand();
-                return new SqlRewritingCommand(cmd, this);
-            }
-
-            protected override void Dispose(bool disposing) { }
-            public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-            private class SqlRewritingCommand : DbCommand
-            {
-                private readonly DbCommand _inner;
-
-                public SqlRewritingCommand(DbCommand inner, DbConnection connection)
-                {
-                    _inner = inner;
-                    DbConnection = connection;
-                }
-
-                public override string CommandText
-                {
-                    get => _inner.CommandText;
-                    set => _inner.CommandText = value?.Replace("GETUTCDATE()", "datetime('now')") ?? value!;
-                }
-
-                public override int CommandTimeout { get => _inner.CommandTimeout; set => _inner.CommandTimeout = value; }
-                public override CommandType CommandType { get => _inner.CommandType; set => _inner.CommandType = value; }
-                public override bool DesignTimeVisible { get => _inner.DesignTimeVisible; set => _inner.DesignTimeVisible = value; }
-                public override UpdateRowSource UpdatedRowSource { get => _inner.UpdatedRowSource; set => _inner.UpdatedRowSource = value; }
-                protected override DbConnection? DbConnection { get; set; }
-                protected override DbParameterCollection DbParameterCollection => _inner.Parameters;
-                protected override DbTransaction? DbTransaction { get => _inner.Transaction; set => _inner.Transaction = value; }
-
-                public override void Cancel() => _inner.Cancel();
-                public override int ExecuteNonQuery() => _inner.ExecuteNonQuery();
-                public override object? ExecuteScalar() => _inner.ExecuteScalar();
-                public override void Prepare() => _inner.Prepare();
-                protected override DbParameter CreateDbParameter() => _inner.CreateParameter();
-                protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => _inner.ExecuteReader(behavior);
-            }
-        }
     }
 }

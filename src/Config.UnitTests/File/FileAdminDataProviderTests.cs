@@ -386,6 +386,12 @@ public class FileAdminDataProviderTests
         Assert.ThrowsAsync<NotSupportedException>(() => _sut.ReadStamp(null!, null!, CancellationToken.None));
     }
 
+    [Test]
+    public void SetAgentsMayWrite_NotSupported()
+    {
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.SetAgentsMayWrite("e1", true, (_, _, _) => Task.CompletedTask, CancellationToken.None));
+    }
+
     #endregion
 
     #region DeleteConfiguration

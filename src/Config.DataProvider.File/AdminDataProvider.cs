@@ -158,6 +158,11 @@ public class AdminDataProvider : IAdminDataProvider
         return Task.CompletedTask;
     }
 
+    public Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider does not support \"Agents may write\".");
+    }
+
 
     public async Task UpsertApplication(Application application, CancellationToken cancellationToken)
     {

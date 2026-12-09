@@ -16,7 +16,7 @@ public class EnvironmentDataAccess : IEnvironmentDataAccess
     public async Task<List<Environment>> GetEnvironments(CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
-        var result = await conn.QueryAsync<Environment>(new CommandDefinition("SELECT [Id], [Name] FROM [Environments]", cancellationToken: cancellationToken));
+        var result = await conn.QueryAsync<Environment>(new CommandDefinition("SELECT [Id], [Name], [AgentsMayWrite] FROM [Environments]", cancellationToken: cancellationToken));
         return result.ToList();
     }
 
@@ -24,7 +24,7 @@ public class EnvironmentDataAccess : IEnvironmentDataAccess
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         var environment = await conn.QueryFirstOrDefaultAsync<Environment>(
-            new CommandDefinition("SELECT [Id], [Name] FROM [Environments] WHERE [Id] = @idOrName OR [Name] = @idOrName", new { idOrName }, cancellationToken: cancellationToken));
+            new CommandDefinition("SELECT [Id], [Name], [AgentsMayWrite] FROM [Environments] WHERE [Id] = @idOrName OR [Name] = @idOrName", new { idOrName }, cancellationToken: cancellationToken));
         return environment ?? throw new KeyNotFoundException($"Environment not found, idOrName: {idOrName}");
     }
 }
