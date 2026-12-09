@@ -1,0 +1,26 @@
+# Mcp Server Agents
+
+## Status
+todo  <!-- todo | in progress | blocked | done -->
+
+## Grade
+Major
+
+## Task
+Jira DARK-47 (https://fragt.atlassian.net/browse/DARK-47)
+Add an MCP server to ConfigurationService so AI agents (Claude Code, Claude Desktop, other MCP clients) can read and change configurations. It is a thin MCP layer on top of the Admin API (C# MCP SDK, `MapMcp()`) that calls the same services as the REST controllers; the REST API stays as it is.
+
+- Read tools: list configurations, applications and environments; resolve a configuration for an application and environment (all `$ref` and `base` resolved); find the configurations that reference a given configuration.
+- Write tools: change a configuration with a preview diff of the resolved output before save, and a check for concurrent edits.
+- Non-interactive agent authentication (personal access token or OAuth) that keeps the user's `Admin`/`User` role. The guest bootstrap user cannot be used.
+- No tool returns decrypted secret values; secret names only.
+- Audit log of agent changes, with the agent identity.
+- Environment limits for writes (for example no production writes at first).
+
+## Notes
+- Reviewers: Fable, Sol, Neon
+- Admin API auth today: DB-backed session login behind `IAuthProviderSetup` (`src/Config.Admin.Api/Auth/`, `Program.cs` line ~106). ADRs 0002–0005 and `docs/plans/2026-08-04-admin-login-design.md` describe it.
+- Secret names for agents: same source as the `$refs:` editor autocomplete (see `Tasks/done/20260824-105028-secret-refs-intellisense.md`).
+- Glossary: `CONTEXT.md`; ADRs in `docs/adr/`.
+
+## Questions
