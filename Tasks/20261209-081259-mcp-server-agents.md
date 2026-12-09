@@ -22,5 +22,12 @@ Add an MCP server to ConfigurationService so AI agents (Claude Code, Claude Desk
 - Admin API auth today: DB-backed session login behind `IAuthProviderSetup` (`src/Config.Admin.Api/Auth/`, `Program.cs` line ~106). ADRs 0002–0005 and `docs/plans/2026-08-04-admin-login-design.md` describe it.
 - Secret names for agents: same source as the `$refs:` editor autocomplete (see `Tasks/done/20260824-105028-secret-refs-intellisense.md`).
 - Glossary: `CONTEXT.md`; ADRs in `docs/adr/`.
+- Spec: `docs/plans/2026-12-09-mcp-server-agents-design.md`; AI spec-review triage: `docs/plans/2026-12-09-mcp-server-agents-spec-review.md`.
+- Workflow feedback:
+  - Step "AI spec review" (Sol): the Codex CLI is not on PATH on this machine; only the binary bundled with the Codex desktop app exists (`%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, codex-cli 0.171.0-alpha). It worked with the documented flags. Proposal: *Sol* in `df-feature` names this fallback location (or a check that installs the CLI), so an agent does not have to search the disk.
+  - Step "AI spec review" (Fable): the Fable subagent's worktree (`isolation: "worktree"`) did not contain the feature-branch commits, so it reviewed the request-file text and read other files with `git show`. Proposal: *Fable* in `df-feature` tells the reviewer to `git switch --detach <feature branch>` in its own worktree first (or names the branch to read from).
+  - Step "Grill" → "Write the spec": a recorded code fact was wrong ("a section with no applications / no environments applies to all"; the SQL resolution query uses inner joins). Proposal: the grilling notes give each code fact a file reference, and the spec step re-checks each one against the code.
+  - Step "AI spec review": all three reviewers found the same spec-author gaps where the spec reused existing code without stating its exact rule (section precedence by `CreatedUtc`, case-sensitive vs collation name matching, middleware order). Proposal: add a spec check to `review-guide.md` and a rule for the spec author: "for every existing code path the design reuses, state its exact matching, ordering and transaction rule, verified in the code".
+  - Step "AI spec review": only Fable found the equality-oracle on encrypted values through the preview's "affected" result. Proposal: add a check to `review-guide.md`: "for every redaction or secrecy rule, look for side channels (comparison results, error and problem messages, counts) that reveal the hidden value".
 
 ## Questions
