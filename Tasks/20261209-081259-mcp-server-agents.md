@@ -1,7 +1,7 @@
 # Mcp Server Agents
 
 ## Status
-todo  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Major
