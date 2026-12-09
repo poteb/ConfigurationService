@@ -529,9 +529,11 @@ memory.
 
 - In memory, in a `ProposedChangeStore` singleton over a `ConcurrentDictionary`, key = random
   128-bit `changeId`. Value: owner, header id, the proposed header, the expected version, the
-  fingerprint, created and expiry time. A timer sweep removes expired entries.
-- **Owner**: for MCP, the token row `Id`; for the UI Revert, the user id (any Session of that
-  user). Regenerating or revoking a token drops its entries.
+  fingerprint and the database stamp it was computed on, created and expiry time. A timer sweep removes expired entries.
+- **Owner**: for MCP, the token row `Id` plus the token's credential generation (derived from
+  the stored hash, so it changes on Regenerate); for the UI Revert, the user id (any Session of
+  that user). Regenerating or revoking a token drops its entries, and a preview that was in
+  flight during a Regenerate cannot be applied with the new value.
 - **Consume** is one atomic operation: `TryRemove(changeId)`, then the owner and expiry checks
   on the removed value. So a change can be claimed once, whatever the outcome; on failure the
   agent previews again.
@@ -593,10 +595,12 @@ server-side confirmation step.
     Session user and clears `UpdatedByToken` and `ChangeNote` (so a human save after an agent
     save is never shown as the agent's).
 - **Write serialization**: every configuration write transaction (UI save, UI delete, agent
-  apply, UI revert apply) and the "Agents may write" and settings saves first take an
-  exclusive application lock (`sp_getapplock 'ConfigurationWrite', 'Exclusive', owner =
+  apply, UI revert apply), the application and environment upserts and deletes (each delete in
+  one transaction), and the "Agents may write" and settings saves first take an exclusive
+  application lock (`sp_getapplock 'ConfigurationWrite', 'Exclusive', owner =
   Transaction`). Inside the agent apply transaction, under that lock, the database stamp is read
-  again and compared with the fingerprint, so nothing that the check depends on can change
+  again (before any write of the save) and compared with the stamp stored with the Proposed
+  Change, so nothing that the check depends on can change
   between the check and the commit. Readers (Config.Api, the UI) are not blocked. Reason:
   admin-side writes are rare and short; serializing them is cheap and closes the race between
   the affected-set check and the commit. The lock statement sits behind a small provider
@@ -656,7 +660,8 @@ server-side confirmation step.
   serialization*). Each history entry then carries the author of that state. This needs code
   changes in every query with an explicit column list: `SnapshotToHistory`,
   `SnapshotToHistorySync`, `GetConfiguration(id)`, `GetAllConfigurationHeaders`. `Version` is
-  excluded from the history content (`[JsonIgnore]`). Old entries show "unknown". Reason: the
+  excluded from the history content (a serializer setting of the history snapshot; DbModel has
+no Newtonsoft reference). Old entries show "unknown". Reason: the
   history table has no actor today, and joining the audit log by time is fragile.
 
 ## Rollout switch and rate limit (Q17)
@@ -719,7 +724,7 @@ Code: `IUserDataAccess` gets the token methods (create, get by hash with the liv
 own, list all, regenerate, delete, delete by user, touch last-used, cleanup); the user
 soft-delete path and reset redemption delete the user's tokens in the same transaction that
 revokes Sessions. `DbModel.Environment` gets `AgentsMayWrite`; `DbModel.ConfigurationHeader`
-gets `Version` (`[JsonIgnore]`), `UpdatedBy`, `UpdatedByToken`, `ChangeNote` (Dapper maps by
+gets `Version` (kept out of history content), `UpdatedBy`, `UpdatedByToken`, `ChangeNote` (Dapper maps by
 column name). `IAdminDataProvider.InsertConfiguration` gets `SaveOptions`;
 `GetHeaderHistory` returns the history `Id`. The SQLite schema in
 `src/Config.UnitTests/SqlServer/InMemorySqlConnectionFactory.cs` gets the new columns and table.
@@ -754,7 +759,9 @@ README section "Connect an AI agent":
   version conflict, new-problem refusal, rename refused while referenced, overlapping sections,
   foreign section id refused, Revert (incl. history entry of another header refused), Proposed
   Change single-use (two parallel applies, one wins) / TTL / bound to token, 429 after 60
-  requests. The data providers are in-memory fakes behind the interfaces.
+  requests. The user store is an in-memory fake; the configuration data providers and the
+  audit handler are the real SqlServer classes on in-memory SQLite (`InMemorySqlConnectionFactory`,
+  test subclasses without the SQL Server lock statements).
 - **Provider tests** (existing SQLite-backed `SqlServer*Tests`, extended): `SaveOptions` modes
   (legacy upsert, conditional update with stale version, conditional create with a taken name,
   section update scoped to the header), author columns written and cleared, history snapshot

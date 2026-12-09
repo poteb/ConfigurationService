@@ -79,9 +79,15 @@ Change:
      (`TokenHash BLOB`, `UNIQUE (UserId, Name COLLATE NOCASE)`, `UNIQUE (TokenHash)`), and
      `Sessions` and `PasswordResets` if task 04's tests need them (add them now, matching
      `17_…`/`18_…`).
-7. Tests first (`SchemaTests.cs`): insert and read back one row with each new column through
-   Dapper on the SQLite factory; assert defaults (`AgentsMayWrite = 0`, `Version = 0`).
-8. Run the full test suite: every existing test must stay green (the new columns are unused).
+7. Dapper and SQLite: `Users` and `PersonalAccessTokens` are the first `Guid` columns in the
+   SQLite schema; SQLite stores them as TEXT and Dapper does not map TEXT to `Guid` by itself.
+   Add a Dapper `SqlMapper.TypeHandler<Guid>` (parse from string, write as string) and register
+   it once in the test setup (for example a static constructor of `InMemorySqlConnectionFactory`).
+   Production code on SQL Server does not need it.
+8. Tests first (`SchemaTests.cs`): insert and read back one row with each new column through
+   Dapper on the SQLite factory, including a `Guid` round trip on `PersonalAccessTokens`; assert
+   defaults (`AgentsMayWrite = 0`, `Version = 0`).
+9. Run the full test suite: every existing test must stay green (the new columns are unused).
 
 ## Acceptance checks
 

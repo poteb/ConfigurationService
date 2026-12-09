@@ -43,8 +43,11 @@ Change:
   `mcpEnabled?: boolean`)
 - `src/Config.Admin.WebClient/src/lib/components/UserMenu.svelte` (item "Access tokens", only
   when `mcpEnabled`)
-- where the provider metadata is loaded today (find the `getProvider` call; keep `mcpEnabled` in
-  the same store/state)
+- nothing calls `getProvider` today (it is only defined in `authApi.ts`): add the load in
+  `src/routes/+layout.ts` (after the runtime config is loaded) or a small store
+  `src/lib/stores/provider.ts`, and keep `mcpEnabled` there. Fail closed: an error or a missing
+  field means `mcpEnabled = false`; while loading, the menu item is hidden and direct navigation
+  to `/access-tokens` waits for the result, then shows "Not available" when off.
 - `src/Config.Admin.WebClient/e2e/mocks.ts` (token routes, provider with `mcpEnabled`)
 
 ## Steps
@@ -54,14 +57,17 @@ Change:
    `POST api/tokens`; `regenerateToken(id, expiresInDays)` → `POST api/tokens/{id}/regenerate`;
    `revokeToken(id)` → `DELETE api/tokens/{id}`; `listAllTokens()` → `GET api/tokens/all`.
    Types: `TokenInfo {id, name, scope, createdUtc, expiresUtc, lastUsedUtc}`,
-   `CreatedToken {id, name, scope, expiresUtc, token}`, `AdminTokenInfo {id, name, owner,
-   lastUsedUtc}`.
+   `CreatedToken {id, name, scope, expiresUtc, token}`, `RegeneratedToken {expiresUtc, token}`,
+   `AdminTokenInfo {id, name, owner, lastUsedUtc}`.
 2. `tokens.ts` helpers + tests: `isExpired(expiresUtc, now)`, `lastUsedLabel` ("never" when
    null), `claudeMcpAddCommand(apiBaseUrl)` → `claude mcp add --transport http configservice
    <apiBaseUrl>/mcp --header "Authorization: Bearer <your token>"` (never the real value), name
    rule check mirroring the backend (1–50, letters, digits, `. - _`).
 3. Page `/access-tokens`:
    - Tabs: **My tokens** (everyone), **All users** (only when the session role is `Admin`).
+     `src/lib/components/ui/` has no `tabs` component: add the shadcn-svelte `tabs` component
+     (`npx shadcn-svelte@latest add tabs`, the way the other `ui/` components were added), or use
+     two buttons with `aria-pressed` if the CLI is not available.
    - My tokens: table name, scope, expiry (badge "Expired" when past), last used; actions
      Regenerate (dialog: expiry days, default 30, 1–90), Revoke (`ConfirmDialog`). Create button
      → dialog with name, scope select (`read` / `read+write`), expiry days (default 30, max 90);

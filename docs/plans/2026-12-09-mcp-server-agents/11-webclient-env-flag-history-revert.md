@@ -43,18 +43,25 @@ Change:
 
 ## Steps
 
-1. Regenerate API types (`npm run gen:api` with the Admin API from tasks 03/09 running locally)
-   and add the helpers:
-   - `setAgentsMayWrite(envId, value)` → `PUT environments/{id}/agents-may-write {value}`;
+1. Regenerate API types (`npm run gen:api` with the Admin API from tasks 03/09 running locally;
+   the Admin API needs a reachable SQL Server database at startup). When no database is
+   available: write the OpenAPI document from the integration test host of task 05 (a test,
+   marked `[Explicit]`, that fetches `/swagger/v1/swagger.json` from `AdminApiFactory` and saves
+   it to a temp file), then run `npx openapi-typescript <file> -o src/lib/api/generated.d.ts`.
+   Add the helpers:
+   - `setAgentsMayWrite(envId, value)` → `PUT Environments/{id}/agents-may-write {value}` (same
+     casing as the controller route and the generated path);
    - `getRevisions(id, page, pageSize)` → `GET Configurations/{id}/revisions`;
    - `previewRevert(id, historyId, expectedVersion)` → `POST Configurations/{id}/revert/preview`;
    - `applyRevert(changeId)` → `POST Configurations/revert/apply`.
    `client.ts` may need a `putJson`; add it with a test in `client.test.ts` if missing.
 2. `preview.ts` + tests: format a diff entry (`changed $.A: 30 → 60`), group by configuration,
    label pairs (`App × Env`), author label (`jdoe (token: laptop)` or `unknown`), status text for
-   `refusals`, `truncated`, `storedOnly`, `encrypted` entries.
+   `refusals`, `truncated` (with `omittedChanges`: "N more entries not shown"), `storedOnly`,
+   `encrypted` entries. Field names as task 08's `PreviewResult`.
 3. Environments page: column "Agents may write" (Yes/No badge for everyone); for an Admin a
-   switch/checkbox per row that calls `setAgentsMayWrite` with a confirm when turning it **on**
+   checkbox per row (`ui/checkbox` exists; there is no `switch` component, do not add one) that
+   calls `setAgentsMayWrite` with a confirm when turning it **on**
    ("Agents with a read+write token can then change configurations that affect this
    environment"). Errors in `ErrorBanner`.
 4. `HeaderHistoryPanel` on the editor page (collapsed by default, loads on open):
@@ -64,7 +71,7 @@ Change:
      (tooltip: "Save or discard your changes first").
 5. `RevertDialog`: calls `previewRevert` with the current version; shows affected environments,
    per configuration the pairs and diff lines, new problems and refusals; "Revert" enabled only
-   when there is a `changeId`; on apply success reload the header and the panel and toast
+   when `canApply` (human mode: a truncated preview still has a `changeId`); on apply success reload the header and the panel and toast
    "Reverted to …"; on 409 show "This configuration was changed since you opened it; reload and
    try again"; on 422 show the refusals.
 6. E2E (mocked): Admin toggles the flag (request body checked), `User` sees the badge but no

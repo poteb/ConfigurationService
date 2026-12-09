@@ -5,6 +5,8 @@ Jira: DARK-47 (Major). Branch: `feature/DARK-47-mcp-server-agents`.
 Spec (approved 2026-12-09, no changes): `docs/plans/2026-12-09-mcp-server-agents-design.md`.
 Spec-review triage: `docs/plans/2026-12-09-mcp-server-agents-spec-review.md`.
 Plan-review triage: `docs/plans/2026-12-09-mcp-server-agents-plan-review.md`.
+Already done in the spec phase (no task): the `CONTEXT.md` terms (Personal Access Token,
+Proposed Change, Revert) and ADR-0006.
 
 Each task is one file under `docs/plans/2026-12-09-mcp-server-agents/`. An implementer gets
 only its own task file plus the spec. Each task leaves the solution building and every test
@@ -22,16 +24,17 @@ commit (or a few) on the feature branch, with the message prefix `DARK-47:`.
 | 04 | [Token store, service and endpoints](2026-12-09-mcp-server-agents/04-token-store-service-endpoints.md) | Token SQL, `TokenService`, `api/tokens`, `McpOptions`, `McpGate` | 01, 03 |
 | 05 | [Auth pipeline, MCP host and test host](2026-12-09-mcp-server-agents/05-auth-pipeline-mcp-host.md) | PAT scheme, forwarding scheme, policies, rate limits, CORS, `MapMcp`, WebApplicationFactory host | 04 |
 | 06 | [MCP read tools](2026-12-09-mcp-server-agents/06-mcp-read-tools.md) | Parser redaction, `ReferenceScanner`, `AgentReadService`, 8 read tools | 02, 03, 05 |
-| 07 | [Affected-set calculator](2026-12-09-mcp-server-agents/07-affected-set-calculator.md) | Snapshot provider, before/after resolution, overlaps, new-problem rule, diff, fingerprint | 06 |
-| 08 | [Proposed Change, preview and apply](2026-12-09-mcp-server-agents/08-proposed-change-preview-apply.md) | `ProposedChangeStore`, `ConfigurationChangeService`, `preview_change`, `apply_change` | 02, 03, 07 |
+| 07 | [Affected-set calculator](2026-12-09-mcp-server-agents/07-affected-set-calculator.md) | Stamp-checked snapshot, before/after resolution, overlaps, new-problem rule, diff, fingerprint | 02, 03, 06 |
+| 08 | [Proposed Change, preview and apply](2026-12-09-mcp-server-agents/08-proposed-change-preview-apply.md) | `ProposedChangeStore`, `ConfigurationChangeService`, `preview_change`, `apply_change` | 02, 03, 04, 05, 07 |
 | 09 | [Revert](2026-12-09-mcp-server-agents/09-revert.md) | `preview_revert`, UI revisions/revert endpoints, change note | 08 |
 | 10 | [WebClient: Access tokens page](2026-12-09-mcp-server-agents/10-webclient-access-tokens.md) | User-menu page, My tokens / All users tabs | 04, 05 |
 | 11 | [WebClient: environment flag, history and Revert](2026-12-09-mcp-server-agents/11-webclient-env-flag-history-revert.md) | Admin toggle, header history list, Revert dialog | 03, 09 |
 | 12 | [Docs, rollout and checks](2026-12-09-mcp-server-agents/12-docs-rollout-checks.md) | README, CLAUDE.md, appsettings, SQL Server checklist, manual check | all |
 
 Order: 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09; 10 can run after 05; 11 after 09; 12 last.
-Tasks 10 and 11 regenerate `generated.d.ts` with `npm run gen:api` against a running Admin API
-(task 10 after 04/05, task 11 after 09).
+Task 11 regenerates `generated.d.ts` (`npm run gen:api`, or from the test host when no
+database is available; see task 11). Task 10 uses hand-typed API code in `tokensApi.ts`, as
+`authApi.ts` does.
 
 ## Spec coverage
 

@@ -52,9 +52,14 @@ Create:
      2. the old binary still lists and saves configurations against the new schema;
      3. the new binary: a UI save sets `Version + 1`, `UpdatedBy`, clears `UpdatedByToken`;
      4. a UI save between an agent preview and apply → version conflict on apply;
-     5. two parallel agent applies on different headers → both succeed, serialized (lock wait
-        visible, no deadlock); two on the same header → one version conflict;
-     6. a token of a user who is soft-deleted is gone, Restore does not bring it back;
+     5. two agent previews against the same database state, then two parallel applies on
+        different headers → one succeeds, the other is refused as stale ("preview again",
+        because the first commit changed the stamp); a fresh preview of the second change then
+        applies; no deadlock, lock wait visible; two on the same header → one success, one
+        refusal; an environment or application delete running in parallel with an apply →
+        the apply either commits before it or is refused (no partly deleted scope);
+     6. a token of a user who is soft-deleted is gone, Restore does not bring it back; a hard
+        delete of a user removes the tokens through the foreign key cascade (AC 19);
      7. reset-link redemption deletes the user's tokens;
      8. a failing audit insert (temporarily deny INSERT on `AuditLog` for the app login, or
         rename the column on a scratch copy) rolls the agent save back;
