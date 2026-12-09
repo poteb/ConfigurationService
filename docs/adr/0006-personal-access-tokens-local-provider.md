@@ -21,8 +21,9 @@ accepted only on `/mcp`, never on the REST API, and Sessions are not accepted on
 Deleting or soft-deleting a user deletes their tokens; Restore does not bring them back.
 
 Tokens are a feature of the **Local** Auth Provider, like invites and reset links (ADR-0002):
-the token store, its endpoints and its authentication handler are contributed by
-`LocalAuthProviderSetup`. A future OIDC provider gets no tokens from this decision.
+the token store and its authentication handler are registered by `LocalAuthProviderSetup`, and
+the token endpoints and `/mcp` answer only when the Local provider is active. A future OIDC
+provider gets no tokens from this decision.
 
 ## Considered options
 
