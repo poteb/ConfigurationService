@@ -214,13 +214,15 @@ public class McpWriteToolsTests
     #region tools/list and scope
 
     [Test]
-    public async Task ToolsList_IsTheReadToolsPlusTheTwoWriteTools()
+    public async Task ToolsList_IsTheElevenToolsOfTheSpec()
     {
         var tools = await _client.ListTools();
 
-        CollectionAssert.AreEquivalent(ReadToolNames.Concat(new[] { "preview_change", "apply_change" }), tools.Select(t => t.Name));
+        CollectionAssert.AreEquivalent(ReadToolNames.Concat(new[] { "preview_change", "preview_revert", "apply_change" }), tools.Select(t => t.Name));
+        Assert.AreEqual(11, tools.Count);
         var preview = tools.Single(t => t.Name == "preview_change");
         Assert.AreEqual(true, preview.ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.AreEqual(true, tools.Single(t => t.Name == "preview_revert").ProtocolTool.Annotations?.ReadOnlyHint);
         var apply = tools.Single(t => t.Name == "apply_change");
         Assert.AreEqual(true, apply.ProtocolTool.Annotations?.DestructiveHint);
         Assert.AreNotEqual(true, apply.ProtocolTool.Annotations?.ReadOnlyHint);

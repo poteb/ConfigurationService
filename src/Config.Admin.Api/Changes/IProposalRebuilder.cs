@@ -7,7 +7,7 @@ namespace pote.Config.Admin.Api.Changes;
 /// checks of its <see cref="Kind"/> (spec: Proposed Change → Apply, step 4). <see cref="ConfigurationChangeService"/>
 /// calls it for the preview (<see cref="ProposedChange.ProposedHeader"/> is <c>null</c>) and again at apply against a
 /// fresh snapshot (it is set: reuse its ids, so an unchanged database gives the same evaluation). One implementation
-/// per kind: <see cref="ChangeProposalRebuilder"/> (this task), the Revert rebuilder (task 09).
+/// per kind: <see cref="ChangeProposalRebuilder"/> and <see cref="RevertProposalRebuilder"/>.
 /// </summary>
 public interface IProposalRebuilder
 {

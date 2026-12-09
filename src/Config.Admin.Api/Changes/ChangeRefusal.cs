@@ -6,7 +6,10 @@ namespace pote.Config.Admin.Api.Changes;
 /// <summary>Why a preview or an apply was refused (REST callers map it to a status code; task 09).</summary>
 public enum ChangeRefusalCode
 {
-    /// <summary>The change id is unknown, expired, already used or owned by someone else.</summary>
+    /// <summary>
+    /// The change id is unknown, expired, already used or owned by someone else; or (Revert) the header is not live
+    /// or the history entry is not one of its entries.
+    /// </summary>
     NotFound,
 
     /// <summary>The header's version is not the expected version.</summary>

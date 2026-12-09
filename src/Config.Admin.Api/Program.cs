@@ -150,6 +150,8 @@ builder.Services.AddRateLimiter(options =>
         httpContext => McpServerSetup.RateLimitPartitionFor(httpContext, mcpOptions.RequestsPerMinute));
 });
 
+// Preview and apply of changes: the UI Revert needs them with MCP off too.
+builder.Services.AddConfigurationChanges();
 builder.Services.AddConfigMcp(mcpOn);
 
 builder.Services.Configure<JsonOptions>(options =>

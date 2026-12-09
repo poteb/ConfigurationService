@@ -3,14 +3,15 @@ using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using pote.Config.DbModel;
+using pote.Config.DataProvider.Interfaces;
 using pote.Config.Admin.Api.Changes;
 using pote.Config.Admin.Api.Mcp.Dtos;
 
 namespace pote.Config.Admin.Api.Mcp.Tools;
 
 /// <summary>
-/// The write tools (spec: MCP tools → Write tools): scope <c>read+write</c>. <c>preview_change</c> changes no data
-/// (<c>readOnlyHint</c>); it only holds a Proposed Change in memory. <c>apply_change</c> saves it
+/// The write tools (spec: MCP tools → Write tools): scope <c>read+write</c>. <c>preview_change</c> and
+/// <c>preview_revert</c> change no data (<c>readOnlyHint</c>); they only hold a Proposed Change in memory. <c>apply_change</c> saves it
 /// (<c>destructiveHint</c>; the client's permission prompt is the human gate). The owner of a change is the token
 /// (id and credential generation); the actor is the token's user, the token name and the caller IP; mode Agent.
 /// A preview refusal is a normal result with <c>canApply: false</c>; input that cannot be read, a missing scope and
@@ -23,11 +24,15 @@ public class WriteTools
 
     private readonly AgentContext _agent;
     private readonly ConfigurationChangeService _changes;
+    private readonly IConfigurationRevertService _revert;
+    private readonly IAdminDataProvider _data;
 
-    public WriteTools(AgentContext agent, ConfigurationChangeService changes)
+    public WriteTools(AgentContext agent, ConfigurationChangeService changes, IConfigurationRevertService revert, IAdminDataProvider data)
     {
         _agent = agent;
         _changes = changes;
+        _revert = revert;
+        _data = data;
     }
 
     [McpServerTool(Name = "preview_change", ReadOnly = true, Destructive = false, OpenWorld = false)]
@@ -56,7 +61,29 @@ public class WriteTools
         return _changes.Preview(Owner(), ProposalDraft.Change(input), CalculatorMode.Agent, changeNote, cancellationToken);
     }
 
-    [McpServerTool(Name = "apply_change", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [McpServerTool(Name = "preview_revert", ReadOnly = true, Destructive = false, OpenWorld = false)]
+    [Description("Previews a revert of one whole configuration to one of its history entries and returns the same result as " +
+                 "preview_change. The revert restores the entry's name and sections (JSON, applications, environments, active " +
+                 "flags, with the entry's section ids); sections added since are deleted; applications and environments that no " +
+                 "longer exist are dropped. Take historyId from get_configuration_history and expectedVersion from " +
+                 "get_configuration. A revert is a new change with the note 'Revert to <historyId> (<time>)'; history is never " +
+                 "changed. It is refused like preview_change (environments without agentsMayWrite, new problems, version) and " +
+                 "when the configuration or the history entry is encrypted. When canApply is true, show the diff to the user " +
+                 "and call apply_change with changeId within 15 minutes.")]
+    public async Task<PreviewResult> PreviewRevert(
+        [Description("The history entry to revert to (historyId from get_configuration_history).")] int historyId,
+        [Description("The configuration's current version (from get_configuration).")] int expectedVersion,
+        [Description("Configuration name (case-insensitive); give name or id.")] string? name = null,
+        [Description("Configuration id; give name or id.")] string? id = null,
+        CancellationToken cancellationToken = default)
+    {
+        _agent.RequireScope(TokenScopes.ReadWrite);
+
+        var header = HeaderLookup.Find(await _data.GetAllConfigurationHeaders(cancellationToken), name, id);
+        return await _revert.Preview(Owner(), header.Id, historyId, expectedVersion, CalculatorMode.Agent, cancellationToken);
+    }
+
+    [McpServerTool(Name = "apply_change",ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description(ApplyDescriptionStart + " Applies a change previewed with preview_change (or preview_revert) and returns " +
                  "{id, name, version, updatedUtc}. Every check of the preview runs again; when the configurations changed " +
                  "since the preview the apply is refused and you preview again. A change id can be used once and expires " +

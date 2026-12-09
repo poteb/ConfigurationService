@@ -32,16 +32,19 @@ public static class McpServerSetup
     }
 
     /// <summary>
-    /// Registers the change services (spec: Proposed Change): the <see cref="ProposedChangeStore"/> singleton, the
-    /// <see cref="ConfigurationChangeService"/>, the <see cref="ProposedChangeKind.Change"/> rebuilder and the clock.
-    /// Safe to call more than once (the UI Revert of task 09 needs them without MCP too).
+    /// Registers the change services (spec: Proposed Change, Revert): the <see cref="ProposedChangeStore"/> singleton,
+    /// the <see cref="ConfigurationChangeService"/>, the <see cref="ProposedChangeKind.Change"/> and
+    /// <see cref="ProposedChangeKind.Revert"/> rebuilders, the <see cref="IConfigurationRevertService"/> and the clock.
+    /// Safe to call more than once; <c>Program.cs</c> calls it whether MCP is on or off (the UI Revert needs it).
     /// </summary>
     public static IServiceCollection AddConfigurationChanges(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ProposedChangeStore>();
         services.TryAddScoped<ConfigurationChangeService>();
+        services.TryAddScoped<IConfigurationRevertService, ConfigurationRevertService>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IProposalRebuilder, ChangeProposalRebuilder>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IProposalRebuilder, RevertProposalRebuilder>());
         return services;
     }
 
