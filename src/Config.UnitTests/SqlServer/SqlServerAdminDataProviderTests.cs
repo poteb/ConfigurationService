@@ -24,7 +24,7 @@ public class SqlServerAdminDataProviderTests
     private IApplicationDataAccess _applicationDataAccess = null!;
     private IEnvironmentDataAccess _environmentDataAccess = null!;
     private ISecretDataAccess _secretDataAccess = null!;
-    private AdminDataProvider _sut = null!;
+    private SqliteAdminDataProvider _sut = null!;
 
     [SetUp]
     public void SetUp()
@@ -34,7 +34,7 @@ public class SqlServerAdminDataProviderTests
         _environmentDataAccess = Substitute.For<IEnvironmentDataAccess>();
         _secretDataAccess = Substitute.For<ISecretDataAccess>();
 
-        _sut = new AdminDataProvider(
+        _sut = new SqliteAdminDataProvider(
             _factory,
             _applicationDataAccess,
             _environmentDataAccess,
@@ -313,8 +313,8 @@ public class SqlServerAdminDataProviderTests
         var history = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(1, history.Count);
-        Assert.AreEqual("V1", history[0].Name);
-        Assert.AreEqual(1, history[0].Configurations.Count);
+        Assert.AreEqual("V1", history[0].Header.Name);
+        Assert.AreEqual(1, history[0].Header.Configurations.Count);
     }
 
     [Test]
@@ -345,8 +345,8 @@ public class SqlServerAdminDataProviderTests
 
         Assert.AreEqual(2, history.Count);
         // Newest snapshot first (V2), then V1
-        Assert.AreEqual("V2", history[0].Name);
-        Assert.AreEqual("V1", history[1].Name);
+        Assert.AreEqual("V2", history[0].Header.Name);
+        Assert.AreEqual("V1", history[1].Header.Name);
     }
 
     [Test]
@@ -365,8 +365,8 @@ public class SqlServerAdminDataProviderTests
         // 3 snapshots total (V1, V2, V3), page 1 size 2 should return V3, V2
         var page1 = await _sut.GetHeaderHistory("h1", 1, 2, CancellationToken.None);
         Assert.AreEqual(2, page1.Count);
-        Assert.AreEqual("V3", page1[0].Name);
-        Assert.AreEqual("V2", page1[1].Name);
+        Assert.AreEqual("V3", page1[0].Header.Name);
+        Assert.AreEqual("V2", page1[1].Header.Name);
     }
 
     [Test]
@@ -383,7 +383,7 @@ public class SqlServerAdminDataProviderTests
 
         var page2 = await _sut.GetHeaderHistory("h1", 2, 2, CancellationToken.None);
         Assert.AreEqual(1, page2.Count);
-        Assert.AreEqual("V1", page2[0].Name);
+        Assert.AreEqual("V1", page2[0].Header.Name);
     }
 
     [Test]
@@ -425,7 +425,7 @@ public class SqlServerAdminDataProviderTests
         }, CancellationToken.None);
 
         var history = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
-        var config = history[0].Configurations[0];
+        var config = history[0].Header.Configurations[0];
         Assert.AreEqual(2, config.Applications.Count);
         Assert.Contains("app1", config.Applications);
         Assert.Contains("app2", config.Applications);
@@ -452,7 +452,7 @@ public class SqlServerAdminDataProviderTests
         var history = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
 
         // The snapshot stored encrypted JSON; GetHeaderHistory should decrypt it
-        Assert.AreEqual("{\"secret\":\"data\"}", history[0].Configurations[0].Json);
+        Assert.AreEqual("{\"secret\":\"data\"}", history[0].Header.Configurations[0].Json);
     }
 
     [Test]
@@ -468,7 +468,7 @@ public class SqlServerAdminDataProviderTests
 
         var history = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
         Assert.AreEqual(1, history.Count);
-        Assert.AreEqual("V1", history[0].Name);
+        Assert.AreEqual("V1", history[0].Header.Name);
     }
 
     [Test]
@@ -578,6 +578,478 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual("{\"secret\":\"data\"}", result[0].Json);
+    }
+
+    #endregion
+
+    #region Save path: versions, modes, author, hooks, stamp
+
+    private static ConfigurationHeader NewHeader(string id, string name, params Configuration[] sections) => new()
+    {
+        Id = id,
+        Name = name,
+        IsActive = true,
+        CreatedUtc = DateTime.UtcNow,
+        UpdateUtc = DateTime.UtcNow,
+        Configurations = sections.ToList()
+    };
+
+    private static Configuration Section(string id, string headerId, string json = "{}") => new()
+    {
+        Id = id, HeaderId = headerId, Json = json,
+        Applications = new List<string> { "app1" }, Environments = new List<string> { "env1" }
+    };
+
+    private async Task<int> VersionOf(string headerId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        return await conn.ExecuteScalarAsync<int>("SELECT [Version] FROM [ConfigurationHeaders] WHERE [Id] = @headerId", new { headerId });
+    }
+
+    private async Task<int> HistoryCount(string headerId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        return await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = @headerId", new { headerId });
+    }
+
+    private async Task<string> StoredJson(string sectionId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        return await conn.ExecuteScalarAsync<string>("SELECT [Json] FROM [Configurations] WHERE [Id] = @sectionId", new { sectionId });
+    }
+
+    [Test]
+    public async Task Upsert_VersionStartsAtOneAndAddsOnePerSave()
+    {
+        var v1 = await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1")), CancellationToken.None);
+        var v2 = await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1")), CancellationToken.None);
+        var v3 = await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1")), CancellationToken.None);
+
+        Assert.That(new[] { v1, v2, v3 }, Is.EqualTo(new[] { 1, 2, 3 }));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(3));
+    }
+
+    [Test]
+    public async Task Upsert_RowWrittenBeforeVersioning_StartsAtZero()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc]) VALUES ('h1', 'Old', datetime('now'), datetime('now'))");
+        Assert.That(await VersionOf("h1"), Is.EqualTo(0));
+
+        var version = await _sut.InsertConfiguration(NewHeader("h1", "Old"), CancellationToken.None);
+
+        Assert.That(version, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Upsert_WritesUpdatedBy_AndClearsTokenAndNoteWhenNull()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [UpdatedBy], [UpdatedByToken], [ChangeNote]) VALUES ('h1', 'Cfg', datetime('now'), datetime('now'), 'agent', 'laptop', 'note')");
+
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None, new SaveOptions { UpdatedBy = "jdoe" });
+
+        var row = await conn.QueryFirstAsync("SELECT [UpdatedBy], [UpdatedByToken], [ChangeNote] FROM [ConfigurationHeaders] WHERE [Id] = 'h1'");
+        Assert.That((string)row.UpdatedBy, Is.EqualTo("jdoe"));
+        Assert.That((string?)row.UpdatedByToken, Is.Null);
+        Assert.That((string?)row.ChangeNote, Is.Null);
+    }
+
+    [Test]
+    public async Task Upsert_WritesAllAuthorColumns()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None,
+            new SaveOptions { UpdatedBy = "jdoe", UpdatedByToken = "laptop", ChangeNote = "why" });
+
+        var header = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.That(header.UpdatedBy, Is.EqualTo("jdoe"));
+        Assert.That(header.UpdatedByToken, Is.EqualTo("laptop"));
+        Assert.That(header.ChangeNote, Is.EqualTo("why"));
+        Assert.That(header.Version, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Upsert_TakesWriteLock()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_RightVersion_SavesAndReturnsNextVersion()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+
+        var version = await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":2}")), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1, UpdatedBy = "jdoe", UpdatedByToken = "laptop", ChangeNote = "bump" });
+
+        Assert.That(version, Is.EqualTo(2));
+        var header = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.That(header.Configurations.Single().Json, Is.EqualTo("{\"v\":2}"));
+        Assert.That(header.UpdatedByToken, Is.EqualTo("laptop"));
+        Assert.That(header.ChangeNote, Is.EqualTo("bump"));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_StaleVersion_VersionConflict_NothingChanged()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":2}")), CancellationToken.None);
+        var historyBefore = await HistoryCount("h1");
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(
+            NewHeader("h1", "Renamed", Section("c1", "h1", "{\"v\":3}"), Section("c2", "h1")), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1, UpdatedBy = "agent" }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.VersionConflict));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(2));
+        Assert.That(await HistoryCount("h1"), Is.EqualTo(historyBefore));
+        Assert.That(await StoredJson("c1"), Is.EqualTo("{\"v\":2}"));
+        Assert.That(await StoredJson("c2"), Is.Null);
+        var header = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.That(header.Name, Is.EqualTo("Cfg"));
+        Assert.That(header.UpdatedBy, Is.Null);
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_DeletedHeader_HeaderNotFound()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+        _sut.DeleteConfiguration("h1", false);
+        var version = await VersionOf("h1");
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = version }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.HeaderNotFound));
+    }
+
+    [Test]
+    public void ConditionalUpdate_UnknownHeader_HeaderNotFound()
+    {
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(NewHeader("nope", "Cfg"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 0 }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.HeaderNotFound));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_RenameToNameOfOtherLiveHeader_NameTaken()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Database"), CancellationToken.None);
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(NewHeader("h1", "database"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1 }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.NameTaken));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(1));
+        Assert.That(await HistoryCount("h1"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_OwnNameInOtherCase_IsAllowed()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+
+        var version = await _sut.InsertConfiguration(NewHeader("h1", "CFG"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1 });
+
+        Assert.That(version, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_SetsUpdateUtcToServerTime()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+        var header = NewHeader("h1", "Cfg");
+        header.UpdateUtc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        await _sut.InsertConfiguration(header, CancellationToken.None, new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1 });
+
+        var stored = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.That(stored.UpdateUtc, Is.GreaterThan(before));
+    }
+
+    [Test]
+    public async Task ConditionalCreate_FreeName_InsertsWithVersionOneAndServerTimes()
+    {
+        var header = NewHeader("h1", "Database", Section("c1", "h1"));
+        header.CreatedUtc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        header.UpdateUtc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        var version = await _sut.InsertConfiguration(header, CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalCreate, UpdatedBy = "jdoe", UpdatedByToken = "laptop" });
+
+        Assert.That(version, Is.EqualTo(1));
+        var stored = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.That(stored.CreatedUtc, Is.GreaterThan(before));
+        Assert.That(stored.UpdateUtc, Is.GreaterThan(before));
+        Assert.That(stored.Configurations.Single().CreatedUtc, Is.GreaterThan(before));
+        Assert.That(stored.UpdatedByToken, Is.EqualTo("laptop"));
+    }
+
+    [Test]
+    public async Task ConditionalCreate_NameTakenCaseInsensitive_NameTaken()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Database"), CancellationToken.None);
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(NewHeader("h2", "database", Section("c2", "h2")), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalCreate }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.NameTaken));
+        var conn = await _factory.CreateOpenConnection();
+        Assert.That(await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationHeaders] WHERE [Id] = 'h2'"), Is.EqualTo(0));
+        Assert.That(await StoredJson("c2"), Is.Null);
+    }
+
+    [Test]
+    public async Task ConditionalCreate_SoftDeletedHeaderWithName_DoesNotBlock()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Database"), CancellationToken.None);
+        _sut.DeleteConfiguration("h1", false);
+
+        var version = await _sut.InsertConfiguration(NewHeader("h2", "Database"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalCreate });
+
+        Assert.That(version, Is.EqualTo(1));
+    }
+
+    [TestCase(SaveMode.Upsert)]
+    [TestCase(SaveMode.ConditionalUpdate)]
+    public async Task Save_SectionIdOfOtherHeader_SectionNotInHeader_OtherSectionUnchanged(SaveMode mode)
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "One", Section("c1", "h1", "{\"one\":1}")), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Two", Section("c2", "h2", "{\"two\":2}")), CancellationToken.None);
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(
+            NewHeader("h1", "One", Section("c1", "h1", "{\"one\":1}"), Section("c2", "h1", "{\"hijack\":true}")), CancellationToken.None,
+            new SaveOptions { Mode = mode, ExpectedVersion = 1 }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.SectionNotInHeader));
+        Assert.That(await StoredJson("c2"), Is.EqualTo("{\"two\":2}"));
+        var conn = await _factory.CreateOpenConnection();
+        Assert.That(await conn.ExecuteScalarAsync<string>("SELECT [HeaderId] FROM [Configurations] WHERE [Id] = 'c2'"), Is.EqualTo("h2"));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task DeleteConfiguration_Soft_IncrementsVersionAndRecordsAuthor()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None,
+            new SaveOptions { UpdatedBy = "agent", UpdatedByToken = "laptop", ChangeNote = "note" });
+        var locksBefore = _sut.WriteLockCount;
+
+        _sut.DeleteConfiguration("h1", false, "jdoe");
+
+        var conn = await _factory.CreateOpenConnection();
+        var row = await conn.QueryFirstAsync("SELECT [Version], [Deleted], [UpdatedBy], [UpdatedByToken], [ChangeNote] FROM [ConfigurationHeaders] WHERE [Id] = 'h1'");
+        Assert.That((long)row.Version, Is.EqualTo(2));
+        Assert.That((long)row.Deleted, Is.EqualTo(1));
+        Assert.That((string)row.UpdatedBy, Is.EqualTo("jdoe"));
+        Assert.That((string?)row.UpdatedByToken, Is.Null);
+        Assert.That((string?)row.ChangeNote, Is.Null);
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(locksBefore + 1));
+    }
+
+    [Test]
+    public async Task GetHeaderHistory_EntriesCarryIdCreatedUtcAndAuthorOfTheirState_NoVersionInJson()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "V1"), CancellationToken.None,
+            new SaveOptions { UpdatedBy = "agent", UpdatedByToken = "laptop", ChangeNote = "first" });
+        await _sut.InsertConfiguration(NewHeader("h1", "V2"), CancellationToken.None, new SaveOptions { UpdatedBy = "jdoe" });
+        await _sut.InsertConfiguration(NewHeader("h1", "V3"), CancellationToken.None, new SaveOptions { UpdatedBy = "jdoe" });
+
+        var history = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
+
+        Assert.That(history, Has.Count.EqualTo(2));
+        Assert.That(history.All(e => e.Id > 0), Is.True);
+        Assert.That(history[0].Id, Is.Not.EqualTo(history[1].Id));
+        Assert.That(history.All(e => e.CreatedUtc > DateTime.UtcNow.AddMinutes(-1)), Is.True);
+        var oldest = history[1].Header;
+        Assert.That(oldest.Name, Is.EqualTo("V1"));
+        Assert.That(oldest.UpdatedBy, Is.EqualTo("agent"));
+        Assert.That(oldest.UpdatedByToken, Is.EqualTo("laptop"));
+        Assert.That(oldest.ChangeNote, Is.EqualTo("first"));
+        Assert.That(history[0].Header.UpdatedBy, Is.EqualTo("jdoe"));
+        Assert.That(history[0].Header.ChangeNote, Is.Null);
+
+        var conn = await _factory.CreateOpenConnection();
+        var contents = (await conn.QueryAsync<string>("SELECT [Content] FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = 'h1'")).ToList();
+        Assert.That(contents.All(c => Newtonsoft.Json.Linq.JObject.Parse(c).Property("Version") == null), Is.True);
+        Assert.That(contents.All(c => Newtonsoft.Json.Linq.JObject.Parse(c).Property("UpdatedBy") != null), Is.True);
+    }
+
+    [Test]
+    public async Task GetHeaderHistoryEntry_ReturnsEntryOfHeader_NullForOtherHeaderOrUnknownId()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "One", Section("c1", "h1", "{\"secret\":1}")), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h1", "One b"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Two"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Two b"), CancellationToken.None);
+        var h1Entry = (await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None)).Single();
+        var h2Entry = (await _sut.GetHeaderHistory("h2", 1, 10, CancellationToken.None)).Single();
+
+        var own = await _sut.GetHeaderHistoryEntry("h1", h1Entry.Id, CancellationToken.None);
+        var other = await _sut.GetHeaderHistoryEntry("h1", h2Entry.Id, CancellationToken.None);
+        var unknown = await _sut.GetHeaderHistoryEntry("h1", 9999, CancellationToken.None);
+
+        Assert.That(own, Is.Not.Null);
+        Assert.That(own!.Id, Is.EqualTo(h1Entry.Id));
+        Assert.That(own.Header.Name, Is.EqualTo("One"));
+        Assert.That(own.Header.Configurations.Single().Json, Is.EqualTo("{\"secret\":1}"));
+        Assert.That(other, Is.Null);
+        Assert.That(unknown, Is.Null);
+    }
+
+    [Test]
+    public async Task GetHeaderHistoryEntry_DecryptsSections()
+    {
+        await _sut.InsertConfiguration(new ConfigurationHeader
+        {
+            Id = "h1", Name = "V1", IsJsonEncrypted = true,
+            Configurations = new List<Configuration> { Section("c1", "h1", "{\"secret\":\"data\"}") }
+        }, CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h1", "V2"), CancellationToken.None);
+        var id = (await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None)).Single().Id;
+
+        var entry = await _sut.GetHeaderHistoryEntry("h1", id, CancellationToken.None);
+
+        Assert.That(entry!.Header.Configurations.Single().Json, Is.EqualTo("{\"secret\":\"data\"}"));
+    }
+
+    [Test]
+    public async Task BeforeWrite_RunsUnderLockBeforeSnapshot_SeesPreSaveState()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+        int? seenVersion = null;
+        int? seenHistory = null;
+        int? seenLocks = null;
+
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":2}")), CancellationToken.None, new SaveOptions
+        {
+            Mode = SaveMode.ConditionalUpdate,
+            ExpectedVersion = 1,
+            BeforeWrite = async (conn, tx, ct) =>
+            {
+                seenLocks = _sut.WriteLockCount;
+                seenVersion = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT [Version] FROM [ConfigurationHeaders] WHERE [Id] = 'h1'", transaction: tx, cancellationToken: ct));
+                seenHistory = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = 'h1'", transaction: tx, cancellationToken: ct));
+            }
+        });
+
+        Assert.That(seenLocks, Is.EqualTo(2));
+        Assert.That(seenVersion, Is.EqualTo(1));
+        Assert.That(seenHistory, Is.EqualTo(0));
+        Assert.That(await HistoryCount("h1"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task BeforeWrite_Throws_RollsBackEverything()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(
+            NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":2}")), CancellationToken.None, new SaveOptions
+            {
+                Mode = SaveMode.ConditionalUpdate,
+                ExpectedVersion = 1,
+                BeforeWrite = (_, _, _) => throw new ConfigurationSaveException(ConfigurationSaveErrorKind.StampChanged)
+            }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.StampChanged));
+        Assert.That(await HistoryCount("h1"), Is.EqualTo(0));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(1));
+        Assert.That(await StoredJson("c1"), Is.EqualTo("{\"v\":1}"));
+    }
+
+    [Test]
+    public async Task AfterWrite_SeesWrittenSections_AndThrowRollsBackEverything()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+        string? seenJson = null;
+        int? seenVersion = null;
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _sut.InsertConfiguration(
+            NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":2}"), Section("c2", "h1", "{\"new\":1}")), CancellationToken.None, new SaveOptions
+            {
+                Mode = SaveMode.ConditionalUpdate,
+                ExpectedVersion = 1,
+                AfterWrite = async (conn, tx, ct) =>
+                {
+                    seenJson = await conn.ExecuteScalarAsync<string>(new CommandDefinition("SELECT [Json] FROM [Configurations] WHERE [Id] = 'c2'", transaction: tx, cancellationToken: ct));
+                    seenVersion = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT [Version] FROM [ConfigurationHeaders] WHERE [Id] = 'h1'", transaction: tx, cancellationToken: ct));
+                    throw new InvalidOperationException("audit failed");
+                }
+            }));
+
+        Assert.That(seenJson, Is.EqualTo("{\"new\":1}"));
+        Assert.That(seenVersion, Is.EqualTo(2));
+        Assert.That(await VersionOf("h1"), Is.EqualTo(1));
+        Assert.That(await HistoryCount("h1"), Is.EqualTo(0));
+        Assert.That(await StoredJson("c1"), Is.EqualTo("{\"v\":1}"));
+        Assert.That(await StoredJson("c2"), Is.Null);
+    }
+
+    [Test]
+    public async Task ReadStamp_ReturnsLiveHeaderVersionsApplicationsEnvironmentFlagsAndSettings()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('app2', 'B'), ('app1', 'A')");
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('env2', 'prod', 0), ('env1', 'test', 1)");
+        await conn.ExecuteAsync("INSERT INTO [Settings] ([Id], [EncryptAllJson]) VALUES (1, 1)");
+        await _sut.InsertConfiguration(NewHeader("h2", "Two"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h3", "Gone"), CancellationToken.None);
+        _sut.DeleteConfiguration("h3", false);
+
+        var stamp = await ReadStampInTransaction();
+
+        Assert.That(stamp.Headers, Is.EqualTo(new[] { new HeaderVersion("h1", 2), new HeaderVersion("h2", 1) }));
+        Assert.That(stamp.ApplicationIds, Is.EqualTo(new[] { "app1", "app2" }));
+        Assert.That(stamp.Environments, Is.EqualTo(new[] { new EnvironmentFlag("env1", true), new EnvironmentFlag("env2", false) }));
+        Assert.That(stamp.EncryptAllJson, Is.True);
+    }
+
+    [Test]
+    public async Task ReadStamp_ChangesAfterAnySave()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+        var before = await ReadStampInTransaction();
+        var same = await ReadStampInTransaction();
+
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+        var after = await ReadStampInTransaction();
+
+        Assert.That(same, Is.EqualTo(before));
+        Assert.That(after, Is.Not.EqualTo(before));
+        Assert.That(after.ToCanonicalString(), Is.Not.EqualTo(before.ToCanonicalString()));
+    }
+
+    private async Task<DatabaseStamp> ReadStampInTransaction()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await using var tx = await conn.BeginTransactionAsync();
+        var stamp = await _sut.ReadStamp(conn, tx, CancellationToken.None);
+        await tx.CommitAsync();
+        return stamp;
+    }
+
+    [Test]
+    public void DatabaseStamp_EqualityIgnoresInputOrder()
+    {
+        var a = new DatabaseStamp(new[] { new HeaderVersion("b", 1), new HeaderVersion("a", 2) }, new[] { "y", "x" }, new[] { new EnvironmentFlag("e2", false), new EnvironmentFlag("e1", true) }, false);
+        var b = new DatabaseStamp(new[] { new HeaderVersion("a", 2), new HeaderVersion("b", 1) }, new[] { "x", "y" }, new[] { new EnvironmentFlag("e1", true), new EnvironmentFlag("e2", false) }, false);
+        var c = new DatabaseStamp(new[] { new HeaderVersion("a", 3), new HeaderVersion("b", 1) }, new[] { "x", "y" }, new[] { new EnvironmentFlag("e1", true), new EnvironmentFlag("e2", false) }, false);
+
+        Assert.That(a, Is.EqualTo(b));
+        Assert.That(a.GetHashCode(), Is.EqualTo(b.GetHashCode()));
+        Assert.That(a.ToCanonicalString(), Is.EqualTo(b.ToCanonicalString()));
+        Assert.That(a, Is.Not.EqualTo(c));
     }
 
     #endregion

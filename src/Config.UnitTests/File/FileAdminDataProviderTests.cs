@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -353,6 +353,39 @@ public class FileAdminDataProviderTests
             Arg.Any<CancellationToken>());
     }
 
+    [Test]
+    public async Task InsertConfiguration_Upsert_IgnoresOptionsAndReturnsZero()
+    {
+        var hookRan = false;
+        var header = new ConfigurationHeader { Id = "h1", Configurations = new List<Configuration>() };
+
+        var version = await _sut.InsertConfiguration(header, CancellationToken.None, new SaveOptions
+        {
+            UpdatedBy = "jdoe",
+            BeforeWrite = (_, _, _) => { hookRan = true; return Task.CompletedTask; }
+        });
+
+        Assert.AreEqual(0, version);
+        Assert.IsFalse(hookRan);
+        await _fileHandler.Received(1).WriteConfigurationContent("h1", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestCase(SaveMode.ConditionalUpdate)]
+    [TestCase(SaveMode.ConditionalCreate)]
+    public void InsertConfiguration_ConditionalModes_NotSupported(SaveMode mode)
+    {
+        var header = new ConfigurationHeader { Id = "h1", Configurations = new List<Configuration>() };
+
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.InsertConfiguration(header, CancellationToken.None, new SaveOptions { Mode = mode, ExpectedVersion = 1 }));
+        _fileHandler.DidNotReceiveWithAnyArgs().WriteConfigurationContent(default!, default!, default);
+    }
+
+    [Test]
+    public void ReadStamp_NotSupported()
+    {
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.ReadStamp(null!, null!, CancellationToken.None));
+    }
+
     #endregion
 
     #region DeleteConfiguration
@@ -393,8 +426,9 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(2, result.Count);
-        Assert.AreEqual("V1", result[0].Name);
-        Assert.AreEqual("V2", result[1].Name);
+        Assert.IsTrue(result.All(e => e.Id == 0));
+        Assert.AreEqual("V1", result[0].Header.Name);
+        Assert.AreEqual("V2", result[1].Header.Name);
     }
 
     [Test]
@@ -406,8 +440,8 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(1, result.Count);
-        Assert.AreEqual(Guid.Empty.ToString(), result[0].Id);
-        Assert.AreEqual("Unable to read json", result[0].Name);
+        Assert.AreEqual(Guid.Empty.ToString(), result[0].Header.Id);
+        Assert.AreEqual("Unable to read json", result[0].Header.Name);
     }
 
     [Test]
@@ -440,7 +474,13 @@ public class FileAdminDataProviderTests
 
         var result = await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None);
 
-        Assert.AreEqual(originalJson, result[0].Configurations[0].Json);
+        Assert.AreEqual(originalJson, result[0].Header.Configurations[0].Json);
+    }
+
+    [Test]
+    public void GetHeaderHistoryEntry_NotSupported()
+    {
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.GetHeaderHistoryEntry("h1", 1, CancellationToken.None));
     }
 
     #endregion

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using pote.Config.DataProvider.Interfaces;
@@ -75,9 +76,19 @@ public class TestDataProvider : IAdminDataProvider
         });
     }
 
-    public async Task<List<ConfigurationHeader>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
+    public Task<List<HeaderHistoryEntry>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         throw new System.NotImplementedException();
+    }
+
+    public Task<HeaderHistoryEntry?> GetHeaderHistoryEntry(string headerId, int historyId, CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
+    public Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
     }
 
     public Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
@@ -85,12 +96,12 @@ public class TestDataProvider : IAdminDataProvider
         throw new System.NotImplementedException();
     }
 
-    public void DeleteConfiguration(string id, bool permanent)
+    public void DeleteConfiguration(string id, bool permanent, string? deletedBy = null)
     {
         throw new System.NotImplementedException();
     }
 
-    public Task InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken)
+    public Task<int> InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken, SaveOptions? options = null)
     {
         throw new System.NotImplementedException();
     }

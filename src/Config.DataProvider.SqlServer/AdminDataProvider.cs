@@ -1,6 +1,8 @@
 using System.Data.Common;
+using System.Reflection;
 using Dapper;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DbModel;
 using pote.Config.Encryption;
@@ -31,7 +33,7 @@ public class AdminDataProvider : IAdminDataProvider
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         var headers = (await conn.QueryAsync<ConfigurationHeader>(
-            new CommandDefinition("SELECT [Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted] FROM [ConfigurationHeaders] WHERE [Deleted] = 0", cancellationToken: cancellationToken))).ToList();
+            new CommandDefinition($"SELECT {HeaderColumns} FROM [ConfigurationHeaders] WHERE [Deleted] = 0", cancellationToken: cancellationToken))).ToList();
 
         var result = new List<ConfigurationHeader>();
         foreach (var header in headers)
@@ -66,7 +68,7 @@ public class AdminDataProvider : IAdminDataProvider
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         var header = await conn.QueryFirstOrDefaultAsync<ConfigurationHeader>(
-            new CommandDefinition("SELECT [Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted] FROM [ConfigurationHeaders] WHERE [Id] = @id", new { id }, cancellationToken: cancellationToken));
+            new CommandDefinition($"SELECT {HeaderColumns} FROM [ConfigurationHeaders] WHERE [Id] = @id", new { id }, cancellationToken: cancellationToken));
         if (header == null) throw new KeyNotFoundException($"Configuration header not found: {id}");
 
         var configurations = (await conn.QueryAsync<Configuration>(
@@ -102,24 +104,33 @@ public class AdminDataProvider : IAdminDataProvider
         return await _dataProvider.GetSecretValue(name, applicationId, environmentId, cancellationToken);
     }
 
-    public async Task<List<ConfigurationHeader>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
+    public async Task<List<HeaderHistoryEntry>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
-        var rows = (await conn.QueryAsync<string>(
+        var rows = (await conn.QueryAsync<HistoryRow>(
             new CommandDefinition(
-                "SELECT [Content] FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = @id ORDER BY [CreatedUtc] DESC",
+                "SELECT [Id], [Content], [CreatedUtc] FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = @id ORDER BY [CreatedUtc] DESC, [Id] DESC",
                 new { id }, cancellationToken: cancellationToken))).ToList();
 
-        var paged = rows.Skip((page - 1) * pageSize).Take(pageSize);
-        var result = new List<ConfigurationHeader>();
-        foreach (var json in paged)
-        {
-            var header = JsonConvert.DeserializeObject<ConfigurationHeader>(json)
-                         ?? new ConfigurationHeader { Id = Guid.Empty.ToString(), Name = "Unable to read json" };
-            EncryptionHandler.Decrypt(header.Configurations, _encryptionSettings.JsonEncryptionKey);
-            result.Add(header);
-        }
-        return result;
+        return rows.Skip((page - 1) * pageSize).Take(pageSize).Select(ToHistoryEntry).ToList();
+    }
+
+    public async Task<HeaderHistoryEntry?> GetHeaderHistoryEntry(string headerId, int historyId, CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        var row = await conn.QueryFirstOrDefaultAsync<HistoryRow>(
+            new CommandDefinition(
+                "SELECT [Id], [Content], [CreatedUtc] FROM [ConfigurationHeaderHistory] WHERE [Id] = @historyId AND [HeaderId] = @headerId",
+                new { historyId, headerId }, cancellationToken: cancellationToken));
+        return row == null ? null : ToHistoryEntry(row);
+    }
+
+    private HeaderHistoryEntry ToHistoryEntry(HistoryRow row)
+    {
+        var header = JsonConvert.DeserializeObject<ConfigurationHeader>(row.Content)
+                     ?? new ConfigurationHeader { Id = Guid.Empty.ToString(), Name = "Unable to read json" };
+        EncryptionHandler.Decrypt(header.Configurations, _encryptionSettings.JsonEncryptionKey);
+        return new HeaderHistoryEntry { Id = row.Id, CreatedUtc = row.CreatedUtc, Header = header };
     }
 
     public async Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
@@ -143,10 +154,11 @@ public class AdminDataProvider : IAdminDataProvider
         return result.OrderByDescending(c => c.CreatedUtc).ToList();
     }
 
-    public void DeleteConfiguration(string id, bool permanent)
+    public void DeleteConfiguration(string id, bool permanent, string? deletedBy = null)
     {
         using var conn = _connectionFactory.CreateOpenConnectionSync();
         using var transaction = conn.BeginTransaction();
+        AcquireConfigurationWriteLockSync(conn, transaction);
 
         // Snapshot current state to history before deleting
         SnapshotToHistorySync(conn, transaction, id);
@@ -165,73 +177,229 @@ public class AdminDataProvider : IAdminDataProvider
         }
         else
         {
-            conn.Execute("UPDATE [ConfigurationHeaders] SET [Deleted] = 1 WHERE [Id] = @id", new { id }, transaction);
+            conn.Execute(
+                "UPDATE [ConfigurationHeaders] SET [Deleted] = 1, [Version] = [Version] + 1, [UpdatedBy] = @deletedBy, [UpdatedByToken] = NULL, [ChangeNote] = NULL WHERE [Id] = @id",
+                new { id, deletedBy }, transaction);
         }
         transaction.Commit();
     }
 
-    public async Task InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken)
+    public async Task<int> InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken, SaveOptions? options = null)
     {
-        var settings = await GetSettings(cancellationToken);
-        header.Configurations.ForEach(c =>
+        options ??= new SaveOptions();
+        if (options.Mode == SaveMode.ConditionalUpdate && options.ExpectedVersion == null)
+            throw new ArgumentException("A conditional update needs an expected version.", nameof(options));
+
+        // Conditional (agent) saves use server time; the legacy upsert keeps the times the caller sent.
+        if (options.Mode != SaveMode.Upsert)
         {
-            c.CreatedUtc = header.CreatedUtc;
-            c.IsJsonEncrypted = c.IsJsonEncrypted || header.IsJsonEncrypted || settings.EncryptAllJson;
-            EncryptionHandler.Encrypt(c, _encryptionSettings.JsonEncryptionKey);
-        });
+            var now = DateTime.UtcNow;
+            header.UpdateUtc = now;
+            if (options.Mode == SaveMode.ConditionalCreate) header.CreatedUtc = now;
+        }
 
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+
+        // EncryptAllJson is read under the write lock, so it cannot change before the commit.
+        var encryptAllJson = await ReadEncryptAllJson(conn, transaction, cancellationToken);
+        header.Configurations.ForEach(c =>
+        {
+            c.CreatedUtc = header.CreatedUtc;
+            c.IsJsonEncrypted = c.IsJsonEncrypted || header.IsJsonEncrypted || encryptAllJson;
+            EncryptionHandler.Encrypt(c, _encryptionSettings.JsonEncryptionKey);
+        });
+
+        if (options.BeforeWrite != null)
+            await options.BeforeWrite(conn, transaction, cancellationToken);
 
         // Snapshot current state to history before modifying
         await SnapshotToHistory(conn, transaction, header.Id, cancellationToken);
 
-        // Upsert header
+        switch (options.Mode)
+        {
+            case SaveMode.ConditionalUpdate:
+                await ConditionalUpdateHeader(conn, transaction, header, options, cancellationToken);
+                break;
+            case SaveMode.ConditionalCreate:
+                await ConditionalCreateHeader(conn, transaction, header, options, cancellationToken);
+                break;
+            default:
+                await UpsertHeader(conn, transaction, header, options, cancellationToken);
+                break;
+        }
+
+        foreach (var config in header.Configurations)
+            await WriteSection(conn, transaction, header.Id, config, cancellationToken);
+
+        if (options.AfterWrite != null)
+            await options.AfterWrite(conn, transaction, cancellationToken);
+
+        var version = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT [Version] FROM [ConfigurationHeaders] WHERE [Id] = @Id", new { header.Id }, transaction, cancellationToken: cancellationToken));
+
+        await transaction.CommitAsync(cancellationToken);
+        header.Version = version;
+        return version;
+    }
+
+    private static async Task UpsertHeader(DbConnection conn, DbTransaction transaction, ConfigurationHeader header, SaveOptions options, CancellationToken cancellationToken)
+    {
         var existingHeader = await conn.QueryFirstOrDefaultAsync<string>(
             new CommandDefinition("SELECT [Id] FROM [ConfigurationHeaders] WHERE [Id] = @Id", new { header.Id }, transaction, cancellationToken: cancellationToken));
+
+        var parameters = new
+        {
+            header.Id, header.Name, header.CreatedUtc, header.UpdateUtc, header.Deleted, header.IsActive, header.IsJsonEncrypted,
+            options.UpdatedBy, options.UpdatedByToken, options.ChangeNote
+        };
 
         if (existingHeader != null)
         {
             await conn.ExecuteAsync(new CommandDefinition(
-                "UPDATE [ConfigurationHeaders] SET [Name] = @Name, [UpdateUtc] = @UpdateUtc, [Deleted] = @Deleted, [IsActive] = @IsActive, [IsJsonEncrypted] = @IsJsonEncrypted WHERE [Id] = @Id",
-                new { header.Id, header.Name, header.UpdateUtc, header.Deleted, header.IsActive, header.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
+                "UPDATE [ConfigurationHeaders] SET [Name] = @Name, [UpdateUtc] = @UpdateUtc, [Deleted] = @Deleted, [IsActive] = @IsActive, [IsJsonEncrypted] = @IsJsonEncrypted, " +
+                "[Version] = [Version] + 1, [UpdatedBy] = @UpdatedBy, [UpdatedByToken] = @UpdatedByToken, [ChangeNote] = @ChangeNote WHERE [Id] = @Id",
+                parameters, transaction, cancellationToken: cancellationToken));
         }
         else
         {
             await conn.ExecuteAsync(new CommandDefinition(
-                "INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted]) VALUES (@Id, @Name, @CreatedUtc, @UpdateUtc, @Deleted, @IsActive, @IsJsonEncrypted)",
-                new { header.Id, header.Name, header.CreatedUtc, header.UpdateUtc, header.Deleted, header.IsActive, header.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
+                "INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted], [Version], [UpdatedBy], [UpdatedByToken], [ChangeNote]) " +
+                "VALUES (@Id, @Name, @CreatedUtc, @UpdateUtc, @Deleted, @IsActive, @IsJsonEncrypted, 1, @UpdatedBy, @UpdatedByToken, @ChangeNote)",
+                parameters, transaction, cancellationToken: cancellationToken));
         }
+    }
 
-        // Insert each configuration version
-        foreach (var config in header.Configurations)
+    private static async Task ConditionalUpdateHeader(DbConnection conn, DbTransaction transaction, ConfigurationHeader header, SaveOptions options, CancellationToken cancellationToken)
+    {
+        await EnsureNameFree(conn, transaction, header.Name, header.Id, cancellationToken);
+
+        var rows = await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE [ConfigurationHeaders] SET [Name] = @Name, [UpdateUtc] = @UpdateUtc, [IsActive] = @IsActive, [IsJsonEncrypted] = @IsJsonEncrypted, " +
+            "[Version] = [Version] + 1, [UpdatedBy] = @UpdatedBy, [UpdatedByToken] = @UpdatedByToken, [ChangeNote] = @ChangeNote " +
+            "WHERE [Id] = @Id AND [Version] = @ExpectedVersion AND [Deleted] = 0",
+            new
+            {
+                header.Id, header.Name, header.UpdateUtc, header.IsActive, header.IsJsonEncrypted,
+                options.UpdatedBy, options.UpdatedByToken, options.ChangeNote, options.ExpectedVersion
+            }, transaction, cancellationToken: cancellationToken));
+        if (rows == 1) return;
+
+        var live = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM [ConfigurationHeaders] WHERE [Id] = @Id AND [Deleted] = 0", new { header.Id }, transaction, cancellationToken: cancellationToken));
+        throw new ConfigurationSaveException(live == 0 ? ConfigurationSaveErrorKind.HeaderNotFound : ConfigurationSaveErrorKind.VersionConflict);
+    }
+
+    private static async Task ConditionalCreateHeader(DbConnection conn, DbTransaction transaction, ConfigurationHeader header, SaveOptions options, CancellationToken cancellationToken)
+    {
+        await EnsureNameFree(conn, transaction, header.Name, null, cancellationToken);
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            "INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted], [Version], [UpdatedBy], [UpdatedByToken], [ChangeNote]) " +
+            "VALUES (@Id, @Name, @CreatedUtc, @UpdateUtc, 0, @IsActive, @IsJsonEncrypted, 1, @UpdatedBy, @UpdatedByToken, @ChangeNote)",
+            new
+            {
+                header.Id, header.Name, header.CreatedUtc, header.UpdateUtc, header.IsActive, header.IsJsonEncrypted,
+                options.UpdatedBy, options.UpdatedByToken, options.ChangeNote
+            }, transaction, cancellationToken: cancellationToken));
+    }
+
+    /// <summary>
+    /// Throws <see cref="ConfigurationSaveErrorKind.NameTaken"/> when another live header has the name
+    /// (case-insensitive). Runs under the write lock, so it is atomic with respect to other writers.
+    /// </summary>
+    private static async Task EnsureNameFree(DbConnection conn, DbTransaction transaction, string name, string? exceptId, CancellationToken cancellationToken)
+    {
+        var sql = "SELECT COUNT(*) FROM [ConfigurationHeaders] WHERE [Deleted] = 0 AND LOWER([Name]) = LOWER(@Name)" +
+                  (exceptId == null ? "" : " AND [Id] <> @ExceptId");
+        var count = await conn.ExecuteScalarAsync<int>(new CommandDefinition(sql, new { Name = name, ExceptId = exceptId }, transaction, cancellationToken: cancellationToken));
+        if (count > 0)
+            throw new ConfigurationSaveException(ConfigurationSaveErrorKind.NameTaken, $"A configuration named '{name}' already exists.");
+    }
+
+    /// <summary>
+    /// Inserts or updates one section of <paramref name="headerId"/> and rewrites its junction rows.
+    /// A section id that belongs to another header is refused, so it can never be changed here.
+    /// </summary>
+    private static async Task WriteSection(DbConnection conn, DbTransaction transaction, string headerId, Configuration config, CancellationToken cancellationToken)
+    {
+        var owner = await conn.QueryFirstOrDefaultAsync<string>(
+            new CommandDefinition("SELECT [HeaderId] FROM [Configurations] WHERE [Id] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
+
+        if (owner != null)
         {
-            var existingConfig = await conn.QueryFirstOrDefaultAsync<string>(
-                new CommandDefinition("SELECT [Id] FROM [Configurations] WHERE [Id] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
+            if (!string.Equals(owner, headerId, StringComparison.OrdinalIgnoreCase))
+                throw new ConfigurationSaveException(ConfigurationSaveErrorKind.SectionNotInHeader, $"Section '{config.Id}' belongs to another configuration.");
 
-            if (existingConfig != null)
-            {
-                await conn.ExecuteAsync(new CommandDefinition(
-                    "UPDATE [Configurations] SET [Json] = @Json, [CreatedUtc] = @CreatedUtc, [IsActive] = @IsActive, [Deleted] = @Deleted, [IsJsonEncrypted] = @IsJsonEncrypted WHERE [Id] = @Id",
-                    new { config.Id, config.Json, config.CreatedUtc, config.IsActive, config.Deleted, config.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
+            var rows = await conn.ExecuteAsync(new CommandDefinition(
+                "UPDATE [Configurations] SET [Json] = @Json, [CreatedUtc] = @CreatedUtc, [IsActive] = @IsActive, [Deleted] = @Deleted, [IsJsonEncrypted] = @IsJsonEncrypted WHERE [Id] = @Id AND [HeaderId] = @HeaderId",
+                new { config.Id, HeaderId = headerId, config.Json, config.CreatedUtc, config.IsActive, config.Deleted, config.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
+            if (rows == 0)
+                throw new ConfigurationSaveException(ConfigurationSaveErrorKind.SectionNotInHeader, $"Section '{config.Id}' belongs to another configuration.");
 
-                await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationApplications] WHERE [ConfigurationId] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
-                await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationEnvironments] WHERE [ConfigurationId] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
-            }
-            else
-            {
-                await conn.ExecuteAsync(new CommandDefinition(
-                    "INSERT INTO [Configurations] ([Id], [HeaderId], [Json], [CreatedUtc], [IsActive], [Deleted], [IsJsonEncrypted]) VALUES (@Id, @HeaderId, @Json, @CreatedUtc, @IsActive, @Deleted, @IsJsonEncrypted)",
-                    new { config.Id, config.HeaderId, config.Json, config.CreatedUtc, config.IsActive, config.Deleted, config.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
-            }
-
-            foreach (var appId in config.Applications)
-                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ConfigurationApplications] ([ConfigurationId], [ApplicationId]) VALUES (@ConfigId, @AppId)", new { ConfigId = config.Id, AppId = appId }, transaction, cancellationToken: cancellationToken));
-            foreach (var envId in config.Environments)
-                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ConfigurationEnvironments] ([ConfigurationId], [EnvironmentId]) VALUES (@ConfigId, @EnvId)", new { ConfigId = config.Id, EnvId = envId }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationApplications] WHERE [ConfigurationId] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationEnvironments] WHERE [ConfigurationId] = @Id", new { config.Id }, transaction, cancellationToken: cancellationToken));
+        }
+        else
+        {
+            await conn.ExecuteAsync(new CommandDefinition(
+                "INSERT INTO [Configurations] ([Id], [HeaderId], [Json], [CreatedUtc], [IsActive], [Deleted], [IsJsonEncrypted]) VALUES (@Id, @HeaderId, @Json, @CreatedUtc, @IsActive, @Deleted, @IsJsonEncrypted)",
+                new { config.Id, HeaderId = headerId, config.Json, config.CreatedUtc, config.IsActive, config.Deleted, config.IsJsonEncrypted }, transaction, cancellationToken: cancellationToken));
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        foreach (var appId in config.Applications)
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ConfigurationApplications] ([ConfigurationId], [ApplicationId]) VALUES (@ConfigId, @AppId)", new { ConfigId = config.Id, AppId = appId }, transaction, cancellationToken: cancellationToken));
+        foreach (var envId in config.Environments)
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ConfigurationEnvironments] ([ConfigurationId], [EnvironmentId]) VALUES (@ConfigId, @EnvId)", new { ConfigId = config.Id, EnvId = envId }, transaction, cancellationToken: cancellationToken));
+    }
+
+    private static async Task<bool> ReadEncryptAllJson(DbConnection conn, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var settings = await conn.QueryFirstOrDefaultAsync<Settings>(
+            new CommandDefinition("SELECT [EncryptAllJson] FROM [Settings] WHERE [Id] = 1", transaction: transaction, cancellationToken: cancellationToken));
+        return settings?.EncryptAllJson ?? false;
+    }
+
+    public async Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var headers = await connection.QueryAsync<HeaderVersionRow>(new CommandDefinition(
+            "SELECT [Id], [Version] FROM [ConfigurationHeaders] WHERE [Deleted] = 0", transaction: transaction, cancellationToken: cancellationToken));
+        var applicationIds = await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT [Id] FROM [Applications]", transaction: transaction, cancellationToken: cancellationToken));
+        var environments = await connection.QueryAsync<EnvironmentFlagRow>(new CommandDefinition(
+            "SELECT [Id], [AgentsMayWrite] FROM [Environments]", transaction: transaction, cancellationToken: cancellationToken));
+        var encryptAllJson = await ReadEncryptAllJson(connection, transaction, cancellationToken);
+
+        return new DatabaseStamp(
+            headers.Select(h => new HeaderVersion(h.Id, h.Version)),
+            applicationIds,
+            environments.Select(e => new EnvironmentFlag(e.Id, e.AgentsMayWrite)),
+            encryptAllJson);
+    }
+
+    private const string ConfigurationWriteLockSql = """
+        DECLARE @rc INT;
+        EXEC @rc = sp_getapplock @Resource = N'ConfigService.ConfigurationWrite', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @rc;
+        """;
+
+    /// <summary>
+    /// Takes the exclusive configuration write lock for the transaction (released at commit or
+    /// rollback). Every configuration write takes it first, so writes are serialized; readers are
+    /// not blocked. Overridden in the SQLite-backed tests.
+    /// </summary>
+    protected internal virtual async Task AcquireConfigurationWriteLock(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var rc = await connection.ExecuteScalarAsync<int>(new CommandDefinition(ConfigurationWriteLockSql, transaction: transaction, cancellationToken: cancellationToken));
+        if (rc < 0) throw new TimeoutException($"Could not take the configuration write lock (sp_getapplock returned {rc}).");
+    }
+
+    /// <summary>Synchronous variant of <see cref="AcquireConfigurationWriteLock"/>.</summary>
+    protected internal virtual void AcquireConfigurationWriteLockSync(DbConnection connection, DbTransaction transaction)
+    {
+        var rc = connection.ExecuteScalar<int>(ConfigurationWriteLockSql, transaction: transaction);
+        if (rc < 0) throw new TimeoutException($"Could not take the configuration write lock (sp_getapplock returned {rc}).");
     }
 
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
@@ -465,7 +633,7 @@ public class AdminDataProvider : IAdminDataProvider
     private async Task SnapshotToHistory(DbConnection conn, DbTransaction transaction, string headerId, CancellationToken cancellationToken)
     {
         var header = await conn.QueryFirstOrDefaultAsync<ConfigurationHeader>(
-            new CommandDefinition("SELECT [Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted] FROM [ConfigurationHeaders] WHERE [Id] = @headerId", new { headerId }, transaction, cancellationToken: cancellationToken));
+            new CommandDefinition($"SELECT {HeaderColumns} FROM [ConfigurationHeaders] WHERE [Id] = @headerId", new { headerId }, transaction, cancellationToken: cancellationToken));
         if (header == null) return;
 
         var configurations = (await conn.QueryAsync<Configuration>(
@@ -480,7 +648,7 @@ public class AdminDataProvider : IAdminDataProvider
         }
 
         header.Configurations = configurations;
-        var content = JsonConvert.SerializeObject(header);
+        var content = JsonConvert.SerializeObject(header, HistorySnapshotSettings);
 
         await conn.ExecuteAsync(new CommandDefinition(
             "INSERT INTO [ConfigurationHeaderHistory] ([HeaderId], [Content], [CreatedUtc]) VALUES (@HeaderId, @Content, @CreatedUtc)",
@@ -490,7 +658,7 @@ public class AdminDataProvider : IAdminDataProvider
     private void SnapshotToHistorySync(DbConnection conn, DbTransaction transaction, string headerId)
     {
         var header = conn.QueryFirstOrDefault<ConfigurationHeader>(
-            "SELECT [Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted] FROM [ConfigurationHeaders] WHERE [Id] = @headerId", new { headerId }, transaction);
+            $"SELECT {HeaderColumns} FROM [ConfigurationHeaders] WHERE [Id] = @headerId", new { headerId }, transaction);
         if (header == null) return;
 
         var configurations = conn.Query<Configuration>(
@@ -505,10 +673,50 @@ public class AdminDataProvider : IAdminDataProvider
         }
 
         header.Configurations = configurations;
-        var content = JsonConvert.SerializeObject(header);
+        var content = JsonConvert.SerializeObject(header, HistorySnapshotSettings);
 
         conn.Execute(
             "INSERT INTO [ConfigurationHeaderHistory] ([HeaderId], [Content], [CreatedUtc]) VALUES (@HeaderId, @Content, @CreatedUtc)",
             new { HeaderId = headerId, Content = content, CreatedUtc = DateTime.UtcNow }, transaction);
+    }
+
+    /// <summary>Header columns of every explicit header select (keep in step with <see cref="ConfigurationHeader"/>).</summary>
+    private const string HeaderColumns = "[Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [IsActive], [IsJsonEncrypted], [Version], [UpdatedBy], [UpdatedByToken], [ChangeNote]";
+
+    /// <summary>
+    /// History snapshots leave out <see cref="ConfigurationHeader.Version"/>: a restored state gets a
+    /// new version from the save, never the old one. (DbModel has no Newtonsoft reference, so this
+    /// serializer setting stands in for a <c>[JsonIgnore]</c>.)
+    /// </summary>
+    private static readonly JsonSerializerSettings HistorySnapshotSettings = new() { ContractResolver = new HistorySnapshotContractResolver() };
+
+    private sealed class HistorySnapshotContractResolver : DefaultContractResolver
+    {
+        protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+        {
+            var property = base.CreateProperty(member, memberSerialization);
+            if (property.DeclaringType == typeof(ConfigurationHeader) && property.UnderlyingName == nameof(ConfigurationHeader.Version))
+                property.Ignored = true;
+            return property;
+        }
+    }
+
+    private sealed class HistoryRow
+    {
+        public int Id { get; set; }
+        public string Content { get; set; } = string.Empty;
+        public DateTime CreatedUtc { get; set; }
+    }
+
+    private sealed class HeaderVersionRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public int Version { get; set; }
+    }
+
+    private sealed class EnvironmentFlagRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public bool AgentsMayWrite { get; set; }
     }
 }
