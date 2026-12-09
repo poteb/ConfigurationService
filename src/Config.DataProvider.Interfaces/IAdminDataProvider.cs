@@ -27,6 +27,15 @@ public interface IAdminDataProvider : IDataProvider
     /// <summary>Reads the <see cref="DatabaseStamp"/> on the given connection and transaction.</summary>
     Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken);
 
+    /// <summary>Reads the <see cref="DatabaseStamp"/> on a connection of its own (no write lock).</summary>
+    Task<DatabaseStamp> ReadStamp(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ids of all live (not deleted) headers, read without their sections. Compared with
+    /// <see cref="GetAllConfigurationHeaders"/>, which skips a header it cannot read.
+    /// </summary>
+    Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken);
+
     //Task<Configuration> Update(Configuration configuration, CancellationToken cancellationToken);
     
     /// <summary>Inserts an environment or renames it, under the write lock. Never changes "Agents may write".</summary>

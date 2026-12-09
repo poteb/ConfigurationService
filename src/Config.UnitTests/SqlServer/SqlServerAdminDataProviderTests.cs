@@ -1030,6 +1030,32 @@ public class SqlServerAdminDataProviderTests
         Assert.That(after.ToCanonicalString(), Is.Not.EqualTo(before.ToCanonicalString()));
     }
 
+    [Test]
+    public async Task ReadStamp_OwnConnection_EqualsStampInTransaction()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('app1', 'A')");
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('env1', 'test', 1)");
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+
+        var own = await _sut.ReadStamp(CancellationToken.None);
+
+        Assert.That(own, Is.EqualTo(await ReadStampInTransaction()));
+        Assert.That(own.Headers, Is.EqualTo(new[] { new HeaderVersion("h1", 1) }));
+    }
+
+    [Test]
+    public async Task GetLiveHeaderIds_ReturnsNonDeletedIds()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "One"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Two"), CancellationToken.None);
+        _sut.DeleteConfiguration("h2", false);
+
+        var ids = await _sut.GetLiveHeaderIds(CancellationToken.None);
+
+        Assert.That(ids, Is.EquivalentTo(new[] { "h1" }));
+    }
+
     private async Task<DatabaseStamp> ReadStampInTransaction()
     {
         var conn = await _factory.CreateOpenConnection();

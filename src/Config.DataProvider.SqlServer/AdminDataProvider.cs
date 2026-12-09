@@ -354,14 +354,30 @@ public class AdminDataProvider : IAdminDataProvider
             await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ConfigurationEnvironments] ([ConfigurationId], [EnvironmentId]) VALUES (@ConfigId, @EnvId)", new { ConfigId = config.Id, EnvId = envId }, transaction, cancellationToken: cancellationToken));
     }
 
-    private static async Task<bool> ReadEncryptAllJson(DbConnection conn, DbTransaction transaction, CancellationToken cancellationToken)
+    private static async Task<bool> ReadEncryptAllJson(DbConnection conn, DbTransaction? transaction, CancellationToken cancellationToken)
     {
         var settings = await conn.QueryFirstOrDefaultAsync<Settings>(
             new CommandDefinition("SELECT [EncryptAllJson] FROM [Settings] WHERE [Id] = 1", transaction: transaction, cancellationToken: cancellationToken));
         return settings?.EncryptAllJson ?? false;
     }
 
-    public async Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+    public Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken) =>
+        ReadStampCore(connection, transaction, cancellationToken);
+
+    public async Task<DatabaseStamp> ReadStamp(CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        return await ReadStampCore(conn, null, cancellationToken);
+    }
+
+    public async Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        return (await conn.QueryAsync<string>(new CommandDefinition(
+            "SELECT [Id] FROM [ConfigurationHeaders] WHERE [Deleted] = 0", cancellationToken: cancellationToken))).ToList();
+    }
+
+    private async Task<DatabaseStamp> ReadStampCore(DbConnection connection, DbTransaction? transaction, CancellationToken cancellationToken)
     {
         var headers = await connection.QueryAsync<HeaderVersionRow>(new CommandDefinition(
             "SELECT [Id], [Version] FROM [ConfigurationHeaders] WHERE [Deleted] = 0", transaction: transaction, cancellationToken: cancellationToken));

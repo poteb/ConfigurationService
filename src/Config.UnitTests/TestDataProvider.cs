@@ -91,6 +91,16 @@ public class TestDataProvider : IAdminDataProvider
         throw new System.NotSupportedException();
     }
 
+    public Task<DatabaseStamp> ReadStamp(CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
+    public Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
     public Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         throw new System.NotImplementedException();

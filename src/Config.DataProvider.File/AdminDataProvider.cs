@@ -146,6 +146,17 @@ public class AdminDataProvider : IAdminDataProvider
         throw new NotSupportedException("The file data provider has no database stamp.");
     }
 
+    public Task<DatabaseStamp> ReadStamp(CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider has no database stamp.");
+    }
+
+    /// <summary>The ids of the header files (a soft delete moves the file to the history folder).</summary>
+    public Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(_fileHandler.GetConfigurationFiles().Select(f => Path.GetFileNameWithoutExtension(f)).ToList());
+    }
+
     
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
     {

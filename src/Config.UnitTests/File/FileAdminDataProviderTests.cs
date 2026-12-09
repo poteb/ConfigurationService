@@ -387,6 +387,22 @@ public class FileAdminDataProviderTests
     }
 
     [Test]
+    public void ReadStamp_OwnConnection_NotSupported()
+    {
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.ReadStamp(CancellationToken.None));
+    }
+
+    [Test]
+    public async Task GetLiveHeaderIds_AreTheFileNames()
+    {
+        _fileHandler.GetConfigurationFiles().Returns(new[] { @"c:\config\h1.txt", @"c:\config\h2.txt" });
+
+        var ids = await _sut.GetLiveHeaderIds(CancellationToken.None);
+
+        CollectionAssert.AreEquivalent(new[] { "h1", "h2" }, ids);
+    }
+
+    [Test]
     public void SetAgentsMayWrite_NotSupported()
     {
         Assert.ThrowsAsync<NotSupportedException>(() => _sut.SetAgentsMayWrite("e1", true, (_, _, _) => Task.CompletedTask, CancellationToken.None));
