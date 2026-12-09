@@ -1,6 +1,8 @@
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol;
 using pote.Config.Admin.Api.Auth;
+using pote.Config.Admin.Api.Changes;
 using pote.Config.Admin.Api.Mcp.Tools;
 using pote.Config.DataProvider.Interfaces;
 
@@ -29,6 +31,20 @@ public static class McpServerSetup
         throw ex;
     }
 
+    /// <summary>
+    /// Registers the change services (spec: Proposed Change): the <see cref="ProposedChangeStore"/> singleton, the
+    /// <see cref="ConfigurationChangeService"/>, the <see cref="ProposedChangeKind.Change"/> rebuilder and the clock.
+    /// Safe to call more than once (the UI Revert of task 09 needs them without MCP too).
+    /// </summary>
+    public static IServiceCollection AddConfigurationChanges(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ProposedChangeStore>();
+        services.TryAddScoped<ConfigurationChangeService>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IProposalRebuilder, ChangeProposalRebuilder>());
+        return services;
+    }
+
     /// <summary>Registers the MCP server and <see cref="AgentContext"/> when MCP is on; nothing otherwise.</summary>
     public static IServiceCollection AddConfigMcp(this IServiceCollection services, bool mcpOn)
     {
@@ -38,13 +54,15 @@ public static class McpServerSetup
         services.AddHttpContextAccessor();
         services.AddScoped<AgentContext>();
         services.AddScoped<AgentReadService>();
+        services.AddConfigurationChanges();
         // Stateless: no tool needs server-to-client requests or MCP sessions, and Proposed Changes carry
         // their own id, so an app-pool recycle never strands a session.
         // Tool results use the SDK's own serializer options (McpJsonUtilities.DefaultOptions), never the
         // ReferenceHandler.Preserve options that Program.cs sets for minimal APIs.
         services.AddMcpServer()
             .WithHttpTransport(o => o.Stateless = true)
-            .WithTools<ReadTools>(McpJsonUtilities.DefaultOptions);
+            .WithTools<ReadTools>(McpJsonUtilities.DefaultOptions)
+            .WithTools<WriteTools>(McpJsonUtilities.DefaultOptions);
         return services;
     }
 
