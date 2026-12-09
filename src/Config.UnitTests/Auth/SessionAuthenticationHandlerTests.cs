@@ -95,6 +95,16 @@ public class SessionAuthenticationHandlerTests
     }
 
     [Test]
+    public async Task PersonalAccessToken_NoResultWithoutLookup()
+    {
+        var result = await Authenticate("Bearer cpat_abcdef0123456789");
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsTrue(result.None);
+        await _users.DidNotReceiveWithAnyArgs().GetSessionUser(default!, default);
+    }
+
+    [Test]
     public async Task NonBearerHeader_NoResult()
     {
         var result = await Authenticate("Basic abc");
