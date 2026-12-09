@@ -38,4 +38,15 @@ public class UserDataAccess : IUserDataAccess
     public Task DeleteSessionsForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
     public Task DeleteOtherSessionsForUser(Guid userId, string keepToken, CancellationToken cancellationToken) => throw NotSupported();
     public Task CleanupExpired(CancellationToken cancellationToken) => throw NotSupported();
+    public Task RevokeCredentialsForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<bool> RegenerateToken(Guid tokenId, Guid ownerId, byte[] newHash, DateTime expiresUtc, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<TokenUser?> GetTokenUser(byte[] tokenHash, DateTime now, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<List<PersonalAccessToken>> GetTokensForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<List<TokenWithOwner>> GetAllTokens(CancellationToken cancellationToken) => throw NotSupported();
+    public Task<PersonalAccessToken?> GetToken(Guid id, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<bool> DeleteToken(Guid id, CancellationToken cancellationToken) => throw NotSupported();
+    public Task DeleteTokensForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
+    public Task TouchTokenLastUsed(Guid id, DateTime now, CancellationToken cancellationToken) => throw NotSupported();
+    public Task CleanupExpiredTokens(DateTime cutoff, CancellationToken cancellationToken) => throw NotSupported();
 }

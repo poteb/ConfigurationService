@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.OpenApi.Models;
 using pote.Config.Admin.Api.Auth;
+using pote.Config.Admin.Api.Mcp;
 using pote.Config.Admin.Api.Services;
 using pote.Config.DataProvider.File;
 using pote.Config.DataProvider.Interfaces;
@@ -98,8 +99,11 @@ builder.Services.AddScoped<IParser, Parser>();
 // decides how requests become claims. Only "Local" is implemented.
 var authSettings = builder.Configuration.GetSection("Auth").Get<AuthSettings>() ?? new AuthSettings();
 builder.Services.AddSingleton(authSettings);
+// MCP rollout switch: on only with Mcp:Enabled and the Local provider (McpGateMiddleware returns 404 otherwise).
+var mcpOptions = builder.Configuration.GetSection("Mcp").Get<McpOptions>() ?? new McpOptions();
+builder.Services.AddSingleton(mcpOptions);
 IAuthProviderSetup authProvider = authSettings.Provider.Equals("Local", StringComparison.OrdinalIgnoreCase)
-    ? new LocalAuthProviderSetup()
+    ? new LocalAuthProviderSetup(mcpOptions.IsOn(authSettings))
     : throw new InvalidOperationException($"Unknown Auth:Provider '{authSettings.Provider}'. Only 'Local' is supported.");
 builder.Services.AddSingleton(authProvider);
 authProvider.ConfigureServices(builder.Services, builder.Configuration);
@@ -152,6 +156,10 @@ using (var scope = app.Services.CreateScope())
 
 app.UseSwagger();
 app.UseSwaggerUI();
+
+// 404 for /mcp and api/tokens* when MCP is off (before CORS and authentication, so also for
+// anonymous requests); 403 for a disallowed Origin on /mcp.
+app.UseMiddleware<McpGateMiddleware>();
 
 app.UseCors("allowall");
 

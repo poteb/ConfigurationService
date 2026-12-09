@@ -144,6 +144,30 @@ public class AuthControllerTests
         var ok = result.Result as OkObjectResult;
         Assert.IsNotNull(ok);
         StringAssert.Contains("local", System.Text.Json.JsonSerializer.Serialize(ok!.Value));
+        StringAssert.Contains("\"mcpEnabled\":false", System.Text.Json.JsonSerializer.Serialize(ok.Value));
+    }
+
+    [Test]
+    public void GetProvider_McpOn_ReportsMcpEnabled()
+    {
+        var controller = new AuthController(Substitute.For<ILogger<AuthController>>(),
+            new AuthService(_users, new PasswordHasher<User>(), new AuthSettings(), Substitute.For<ILogger<AuthService>>()),
+            _users, new LocalAuthProviderSetup(mcpEnabled: true), Substitute.For<IAuditLogHandler>());
+
+        var ok = controller.GetProvider().Result as OkObjectResult;
+
+        Assert.AreEqual("{\"type\":\"local\",\"mcpEnabled\":true}", System.Text.Json.JsonSerializer.Serialize(ok!.Value));
+    }
+
+    [Test]
+    public void LocalAuthProviderSetup_RegistersTokenServices()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+
+        new LocalAuthProviderSetup().ConfigureServices(services, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+
+        Assert.IsTrue(services.Any(s => s.ServiceType == typeof(TokenService) && s.Lifetime == Microsoft.Extensions.DependencyInjection.ServiceLifetime.Scoped));
+        Assert.IsTrue(services.Any(s => s.ServiceType == typeof(ITokenEvents) && s.Lifetime == Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton));
     }
 
     [Test]

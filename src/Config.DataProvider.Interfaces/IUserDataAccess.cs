@@ -12,6 +12,39 @@ public class SessionUser
     public DateTime ExpiresUtc { get; set; }
 }
 
+/// <summary>Result of a token lookup by hash: the token joined with its live (not deleted, not guest) user row.</summary>
+public class TokenUser
+{
+    public Guid TokenId { get; set; }
+    public string TokenName { get; set; } = string.Empty;
+    public string Scope { get; set; } = string.Empty;
+    public byte[] TokenHash { get; set; } = [];
+    public Guid UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    public DateTime ExpiresUtc { get; set; }
+}
+
+/// <summary>A token with its owner's username, for the Admin "All users" list.</summary>
+public class TokenWithOwner
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public Guid UserId { get; set; }
+    public string Owner { get; set; } = string.Empty;
+    public DateTime? LastUsedUtc { get; set; }
+}
+
+public enum TokenInsertResult
+{
+    Created,
+    /// <summary>The owner is soft-deleted, missing or the guest.</summary>
+    UserNotLive,
+    LimitReached,
+    /// <summary>The owner already has a token with this name (case-insensitive).</summary>
+    NameTaken
+}
+
 public interface IUserDataAccess
 {
     // Users
@@ -24,7 +57,7 @@ public interface IUserDataAccess
     Task<User?> GetUserById(Guid id, CancellationToken cancellationToken);
     /// <summary>For guest rows the insert is idempotent: losing a duplicate-key race counts as success.</summary>
     Task InsertUser(User user, CancellationToken cancellationToken);
-    /// <summary>Soft delete plus session/reset revocation. Returns false when blocked (last active admin).</summary>
+    /// <summary>Soft delete plus session/reset/token revocation. Returns false when blocked (last active admin).</summary>
     Task<bool> SoftDeleteUser(Guid id, CancellationToken cancellationToken);
     Task RestoreUser(Guid id, CancellationToken cancellationToken);
     /// <summary>Only valid on an already soft-deleted row; FKs cascade sessions/resets.</summary>
@@ -63,4 +96,33 @@ public interface IUserDataAccess
 
     /// <summary>Removes expired sessions/invites/resets in bounded batches. Expiry stays authoritative at validation regardless.</summary>
     Task CleanupExpired(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the user's Sessions and Personal Access Tokens in one transaction (password reset redemption).
+    /// </summary>
+    Task RevokeCredentialsForUser(Guid userId, CancellationToken cancellationToken);
+
+    // Personal Access Tokens (only hashes are stored)
+    /// <summary>
+    /// In one transaction: locks the owner row and checks it is live (not deleted, not guest), checks the
+    /// per-user limit and the name (case-insensitive), then inserts.
+    /// </summary>
+    Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, CancellationToken cancellationToken);
+    /// <summary>
+    /// New hash and expiry on the same row (same Id), LastUsedUtc cleared. False when the token does not
+    /// exist, belongs to another user, or the owner is not live. Works on an expired token.
+    /// </summary>
+    Task<bool> RegenerateToken(Guid tokenId, Guid ownerId, byte[] newHash, DateTime expiresUtc, CancellationToken cancellationToken);
+    /// <summary>Null when missing, expired at <paramref name="now"/>, or the owner is soft-deleted or the guest.</summary>
+    Task<TokenUser?> GetTokenUser(byte[] tokenHash, DateTime now, CancellationToken cancellationToken);
+    /// <summary>All the user's tokens, expired ones included.</summary>
+    Task<List<PersonalAccessToken>> GetTokensForUser(Guid userId, CancellationToken cancellationToken);
+    Task<List<TokenWithOwner>> GetAllTokens(CancellationToken cancellationToken);
+    Task<PersonalAccessToken?> GetToken(Guid id, CancellationToken cancellationToken);
+    Task<bool> DeleteToken(Guid id, CancellationToken cancellationToken);
+    Task DeleteTokensForUser(Guid userId, CancellationToken cancellationToken);
+    /// <summary>Sets LastUsedUtc = now, at most once per minute per token (guarded update).</summary>
+    Task TouchTokenLastUsed(Guid id, DateTime now, CancellationToken cancellationToken);
+    /// <summary>Deletes tokens that expired before <paramref name="cutoff"/>, in a bounded batch.</summary>
+    Task CleanupExpiredTokens(DateTime cutoff, CancellationToken cancellationToken);
 }

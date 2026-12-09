@@ -121,8 +121,9 @@ public class AuthService
 
         var newHash = _hasher.HashPassword(user, password);
         await _users.UpdatePasswordHash(user.Id, newHash, null, cancellationToken);
-        // A reset is typically used after compromise: every prior session dies.
-        await _users.DeleteSessionsForUser(user.Id, cancellationToken);
+        // A reset is typically used after compromise: every prior session and every Personal
+        // Access Token dies (an attacker could have created one), in one transaction.
+        await _users.RevokeCredentialsForUser(user.Id, cancellationToken);
         await _users.UpdateLastLogin(user.Id, DateTime.UtcNow, cancellationToken);
         var result = await CreateSession(user, cancellationToken);
         if (result != null) result.Redemption = "reset";
@@ -146,6 +147,8 @@ public class AuthService
         // instead of both reporting success.
         if (!await _users.UpdatePasswordHash(user.Id, newHash, user.PasswordHash, cancellationToken))
             return false;
+        // Personal Access Tokens are kept: the owner manages them on the Access tokens page,
+        // and rotating a password must not break every agent.
         await _users.DeleteOtherSessionsForUser(user.Id, keepToken, cancellationToken);
         return true;
     }
