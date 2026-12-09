@@ -23,6 +23,7 @@ Add an MCP server to ConfigurationService so AI agents (Claude Code, Claude Desk
 - Secret names for agents: same source as the `$refs:` editor autocomplete (see `Tasks/done/20260824-105028-secret-refs-intellisense.md`).
 - Glossary: `CONTEXT.md`; ADRs in `docs/adr/`.
 - Spec: `docs/plans/2026-12-09-mcp-server-agents-design.md`; AI spec-review triage: `docs/plans/2026-12-09-mcp-server-agents-spec-review.md`.
+- Spec approved by human review 2026-12-09, no changes.
 - Workflow feedback:
   - Step "AI spec review" (Sol): the Codex CLI is not on PATH on this machine; only the binary bundled with the Codex desktop app exists (`%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, codex-cli 0.171.0-alpha). It worked with the documented flags. Proposal: *Sol* in `df-feature` names this fallback location (or a check that installs the CLI), so an agent does not have to search the disk.
   - Step "AI spec review" (Fable): the Fable subagent's worktree (`isolation: "worktree"`) did not contain the feature-branch commits, so it reviewed the request-file text and read other files with `git show`. Proposal: *Fable* in `df-feature` tells the reviewer to `git switch --detach <feature branch>` in its own worktree first (or names the branch to read from).
