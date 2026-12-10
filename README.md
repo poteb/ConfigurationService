@@ -473,6 +473,118 @@ The admin page requires a login. Authentication is database-backed (SQL Server p
 
 Authentication is pluggable (ADR-0002): the app authorizes purely on claims (`name`, `role`, and a `guest` claim only the local provider issues). To add a provider (e.g. OIDC for ADFS/IdentityServer/Entra), implement `IAuthProviderSetup` in the Admin API — it contributes service registrations, an authentication handler, and anonymous provider metadata served by `GET api/auth/provider`, which the SPA uses to adapt its login UI. An OIDC provider is validation-only: no user table, no guest, no local endpoints.
 
+## Connect an AI agent
+
+The Admin API has an MCP endpoint at `/mcp` (Streamable HTTP). AI agents — Claude Code and Claude Desktop — can use it to read configurations and to propose and apply changes, acting as you, with your role, through a **personal access token**. Other MCP clients that speak Streamable HTTP and can send a static `Authorization` header may work too, but are not tested.
+
+### Prerequisites
+
+- The Admin API runs with `DataProvider: "SqlServer"` and `Auth:Provider: "Local"` (tokens are a Local-provider feature, see ADR-0006).
+- The operator has turned MCP on: `Mcp:Enabled: true` in the Admin API's appsettings (default `false`). When MCP is off, `/mcp` and the token endpoints answer 404 and the Access tokens page is hidden.
+- For an agent to change anything, an Admin has turned on **Agents may write** (Environments page) for every environment the change affects. It is off by default. With no environment on, agents can only read (and make changes that affect no environment's resolved output).
+
+### Create a token
+
+1. In the admin page, open the user menu → **Access tokens** → **Create token**.
+2. Give it a name (letters, digits, `.` `-` `_`, at most 50), a scope (`read` or `read+write`) and an expiry (1–90 days, default 30). You can have at most 10 tokens.
+3. Copy the value (it starts with `cpat_`). It is shown **once**; only its hash is stored. If you lose it, use **Regenerate** (new value, same name and scope).
+
+Treat the value like a password: anyone who has it can act as you on `/mcp` until it expires or is revoked.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http configservice https://<admin-api>/mcp --header "Authorization: Bearer cpat_…"
+```
+
+### Claude Desktop
+
+Claude Desktop's local MCP configuration starts stdio servers, so it reaches `/mcp` through a local stdio-to-HTTP bridge that adds the header, for example the `mcp-remote` npm package. Add this to `claude_desktop_config.json` and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "configservice": {
+      "command": "npx",
+      "args": [
+        "mcp-remote",
+        "https://<admin-api>/mcp",
+        "--header",
+        "Authorization: Bearer cpat_…"
+      ]
+    }
+  }
+}
+```
+
+- The token value sits in plain text in that file — keep the file private.
+- The connection runs from your machine, so the Admin API only needs to be reachable on your internal network.
+- Claude Desktop's built-in remote connectors are **not** supported: they connect from Anthropic's infrastructure and expect OAuth.
+
+### Tools
+
+Read tools (scope `read` or `read+write`):
+
+| Tool | What it does |
+|---|---|
+| `list_configurations` | Lists configurations (optional name `filter`): id, name, active/encrypted flags, section count, covered applications and environments, version, last author. |
+| `list_applications` | Lists applications (id, name). |
+| `list_environments` | Lists environments (id, name, `agentsMayWrite`). |
+| `get_configuration` | One configuration (`name` or `id`) with its sections as stored (references unresolved). |
+| `resolve_configuration` | Resolves a configuration (`name` or `id`) for one `application` and `environment`, as a middleware client gets it, plus any resolution problems. |
+| `find_references` | Which configurations reference this one (directly and transitively) and which it references. |
+| `list_secret_names` | Names of the secrets that `$refs:` can refer to (names only). |
+| `get_configuration_history` | The current state and the history entries of a configuration (`page`, `pageSize` up to 50), with author and change note. |
+
+Write tools (scope `read+write`):
+
+| Tool | What it does |
+|---|---|
+| `preview_change` | Previews a create (`newName`, `sections`) or an update (`name` or `id`, `expectedVersion`, `sections`, optional `newName` to rename) with an optional `changeNote` (at most 200 characters). Returns the affected environments, a JSON-path diff of the resolved output per affected configuration, any refusals and — when the change can be applied — a `changeId`. Changes no data. |
+| `preview_revert` | Previews a revert of a whole configuration (`name` or `id`, `expectedVersion`) to one history entry (`historyId`). Same result as `preview_change`. |
+| `apply_change` | Applies a previewed change (`changeId`). Every check runs again. |
+
+`sections` is the complete new section list: a section with an `id` keeps that section, a section without `id` is new, and an existing section that is left out is deleted (soft delete, as the admin UI does it).
+
+### What agents can and cannot do
+
+- **Preview before apply.** A change is always previewed first. The preview's `changeId` can be used once, by the same token, within 15 minutes. Your MCP client asks you to approve each `apply_change` call — that prompt is the human gate, so read the diff before you approve. (A client set to auto-approve `apply_change` removes that gate; the server-side rules below still apply.)
+- **No secret values, no encrypted content.** `list_secret_names` gives names only. Values from encrypted configurations show as `<encrypted: Name#path>`; encrypted configurations show no JSON, and encrypted history entries show metadata only. Agents cannot create or change encrypted configurations.
+- **No deletes and no flag changes.** Agents cannot delete configurations or change a configuration's active flag or encryption flags. They cannot write secrets, applications, environments, users, API keys or settings, and cannot edit or delete history.
+- **Environment limit.** A change is refused unless every environment whose resolved output it changes has **Agents may write** on.
+- **Version check.** An update or revert names the `expectedVersion`. If anyone (an agent or a human in the admin UI) saved the configuration since, or something the preview depends on changed (a referencing configuration, an environment flag, …), the apply is refused: read again and preview again.
+- **New-problem rule.** A change that adds a new resolution problem (a broken `$ref`, an overlapping section, …) in any application/environment pair is refused. Problems that already existed do not block.
+- **Audit.** Every agent change is saved with an audit row and shows in the admin UI history as `<user> (token: <token name>)`.
+
+### Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| 401 (Claude Code may instead show an OAuth discovery error) | The token expired, was revoked or regenerated, or its user was deleted | Create or regenerate a token and update the `Authorization` header in your client configuration |
+| 404 on `/mcp` | MCP is off on this Admin API (`Mcp:Enabled` is `false`, or the auth provider is not `Local`) | Ask the operator |
+| 403 on `/mcp` | The request has an `Origin` header that is not in `Mcp:AllowedOrigins` | Use a client that sends no `Origin` header (Claude Code and Claude Desktop do not), or ask the operator to allow the origin |
+| 429 | Rate limit: more than 60 requests per minute for one token (or from one IP without a valid token) | Wait a minute |
+
+### Revoke a token
+
+Open the user menu → **Access tokens** and click **Revoke** on the token; it stops working at once. Admins see every user's tokens (name, owner, last used) on the **All users** tab and can revoke them there. Deleting a user or redeeming a password-reset link also deletes that user's tokens.
+
+### Operator settings
+
+```json
+"Mcp": {
+  "Enabled": false,
+  "AllowedOrigins": [],
+  "RequestsPerMinute": 60
+}
+```
+
+- `Enabled` — the rollout switch (default `false`). MCP is on only when this is `true` and `Auth:Provider` is `Local`; the Admin API then logs `MCP endpoint enabled at /mcp` at startup, and a warning when no environment has "Agents may write" on. With MCP on, the Admin API refuses to start unless `DataProvider` is `SqlServer`.
+- `AllowedOrigins` — origins allowed to call `/mcp` (exact match, case-insensitive). A request without an `Origin` header passes; leave the list empty unless a browser-based client needs access.
+- `RequestsPerMinute` — fixed-window limit on `/mcp`, per token and per client IP (default 60).
+
+Turning MCP off keeps existing tokens in the database; they work again when MCP is turned back on (unless expired).
+
 ## Build and Deployment
 
 The Configuration Service consists of three main components that need to be built and hosted separately:
@@ -543,6 +655,10 @@ dotnet build
     "SessionLifetimeHours": 8,
     "InviteLifetimeDays": 7
   },
+  "Mcp": {
+    "Enabled": false,
+    "AllowedOrigins": []
+  },
   "WithOrigins": [
     "http://localhost:5071"
   ],
@@ -566,6 +682,7 @@ dotnet publish -c Release -o ./publish
 - The `FileDatabase.Directory` must point to the same location used by the Configuration API
 - The `WithOrigins` array should include the URL where the Admin Client will be hosted
 - The `JsonEncryptionKey` must match the key used by the Configuration API
+- `Mcp:Enabled` turns on the MCP endpoint for AI agents (default `false`); see [Connect an AI agent](#connect-an-ai-agent)
 
 ### 3. Admin Client (Config.Admin.WebClient)
 
@@ -617,6 +734,12 @@ The build output can be hosted on any static file server. A `web.config` with th
 - Remove `apiKey` from the Admin Client's `config.json`
 - Run the new `CreateScripts` (`15_Users.sql`–`19_AlterAuditLog_AddUsernameAndAction.sql`) on the existing database
 - The default `DataProvider` is now `SqlServer`; file-based deployments must migrate to use admin login
+
+### Upgrading to the MCP version
+
+1. Run the new `CreateScripts` `20_PersonalAccessTokens.sql`–`23_AlterAuditLog_AddTokenName.sql` first. They are additive and safe to run twice; the running old binary keeps working against the new schema.
+2. Deploy the new Admin API and Admin Client with `Mcp:Enabled: false`. Admin UI saves now record the author and a version number.
+3. Turn MCP on where you want agents (`Mcp:Enabled: true`), and have an Admin turn on "Agents may write" only for the environments where agents may change things.
 
 ### Docker Deployment (Optional)
 
