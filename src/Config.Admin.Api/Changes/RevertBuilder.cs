@@ -16,8 +16,9 @@ namespace pote.Config.Admin.Api.Changes;
 /// </list>
 /// The proposal: the entry's name and its non-deleted sections (JSON, applications, environments, active flags) with
 /// the entry's section ids, then every section that is live now but not in the entry with <c>Deleted = true</c>. The
-/// header's id, active flag, creation time and version are the current ones. Encryption flags: human mode keeps the
-/// entry's flags, agent mode never sets them. Applications and environments that no longer exist are dropped; a
+/// header's id, active flag, creation time and version are the current ones. Encryption flags: human mode never lowers
+/// encryption (header = current OR entry; a section = that header flag OR the entry's section flag OR the current flag
+/// of the section with the same id), agent mode never sets them. Applications and environments that no longer exist are dropped; a
 /// section left without any is kept (it matches nothing). <see cref="ProposalBuilder"/>'s input rules (JSON object, at
 /// least one application and environment, live section ids) do not apply: a restored state was valid when it was saved.
 /// </summary>
@@ -66,7 +67,13 @@ public sealed class RevertBuilder
         if (refusals.Count > 0)
             return RebuildResult.Refused(refusals);
 
+        // Human mode never lowers encryption (the restored content does not include encryption flags): header flag =
+        // current OR entry; section flag = resulting header flag OR entry section OR current section with the same id.
+        // Agent mode never sets them (encrypted current headers and entries are refused above).
         var keepFlags = mode == CalculatorMode.Human;
+        var headerEncrypted = keepFlags && (current.IsJsonEncrypted || state.IsJsonEncrypted);
+        var currentSectionEncrypted = current.Configurations.Where(c => c.IsJsonEncrypted).Select(c => c.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var header = new ConfigurationHeader
         {
             Id = current.Id,
@@ -75,7 +82,7 @@ public sealed class RevertBuilder
             UpdateUtc = current.UpdateUtc,
             Deleted = false,
             IsActive = current.IsActive,
-            IsJsonEncrypted = keepFlags && state.IsJsonEncrypted,
+            IsJsonEncrypted = headerEncrypted,
             Version = current.Version,
             UpdatedBy = current.UpdatedBy,
             UpdatedByToken = current.UpdatedByToken,
@@ -95,7 +102,7 @@ public sealed class RevertBuilder
                 Applications = Existing(section.Applications, applicationIds),
                 Environments = Existing(section.Environments, environmentIds),
                 Deleted = false,
-                IsJsonEncrypted = keepFlags && section.IsJsonEncrypted
+                IsJsonEncrypted = keepFlags && (headerEncrypted || section.IsJsonEncrypted || currentSectionEncrypted.Contains(section.Id))
             });
 
         var restored = header.Configurations.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -13,6 +13,14 @@ namespace pote.Config.Admin.Api.Mcp;
 /// not references (the parser resolves property values only); <c>$refs:</c> secret references never match.
 /// Header names match ordinal-ignore-case, as the SQL resolution query does. The result only picks
 /// candidates; it is never returned for encrypted sections.
+/// <para>
+/// Known limit: <see cref="CollectNames"/> reads names as written, so a computed reference name is not seen
+/// (<c>"$ref:($ref:X#name)#"</c> records only <c>X</c>, not the header that <c>X#name</c> names). A header that reaches
+/// the changed header only through a computed name is then not a candidate, and its own diffs and new problems are not
+/// shown. The environment limit still holds: such a header resolves the changed header for the same pair, so its output
+/// can change for a pair only when the changed header's own output changes for that pair, and a changed pair of the
+/// changed header is always counted itself.
+/// </para>
 /// </summary>
 public static class ReferenceScanner
 {

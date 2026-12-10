@@ -151,7 +151,7 @@ public class RevertBuilderTests
     }
 
     [Test]
-    public void Human_EncryptedCurrentAndEntry_EncryptAllJson_Allowed_KeepsTheEntryFlags()
+    public void Human_EncryptedCurrentAndEntry_EncryptAllJson_Allowed_HeaderFlagEncryptsEverySection()
     {
         var current = Header("h", "Db", Section("s1", encrypted: true));
         current.IsJsonEncrypted = true;
@@ -162,20 +162,49 @@ public class RevertBuilderTests
 
         Assert.IsTrue(proposed.IsJsonEncrypted);
         Assert.IsTrue(proposed.Configurations.Single(c => c.Id == "s1").IsJsonEncrypted);
-        Assert.IsFalse(proposed.Configurations.Single(c => c.Id == "s2").IsJsonEncrypted);
+        Assert.IsTrue(proposed.Configurations.Single(c => c.Id == "s2").IsJsonEncrypted, "the resulting header flag encrypts every section");
         Assert.AreEqual("""{"p":"old"}""", proposed.Configurations.Single(c => c.Id == "s1").Json);
     }
 
     [Test]
-    public void Human_UnencryptedEntry_OfAnEncryptedHeader_ProposesItUnencrypted()
+    public void Human_UnencryptedEntry_OfAnEncryptedHeader_KeepsItEncrypted()
     {
         var current = Header("h", "Db", Section("s1", encrypted: true));
         current.IsJsonEncrypted = true;
 
         var proposed = Ok(_sut.Build(Snapshot(current), "h", Entry(7, Header("h", "Db", Section("s1", """{"a":1}"""))), CalculatorMode.Human));
 
+        Assert.IsTrue(proposed.IsJsonEncrypted, "a revert never lowers encryption");
+        Assert.IsTrue(proposed.Configurations.Single().IsJsonEncrypted);
+    }
+
+    [Test]
+    public void Human_SectionFlags_EntryFlagOrCurrentFlagOfTheSameSection()
+    {
+        // Current: header unencrypted, s1 encrypted, s2 plain. Entry: s1 plain, s2 plain, s3 encrypted, s4 plain.
+        var current = Header("h", "Db", Section("s1", encrypted: true), Section("s2"));
+        var state = Header("h", "Db", Section("s1", """{"a":1}"""), Section("s2", """{"b":1}"""),
+            Section("s3", """{"c":1}""", encrypted: true), Section("s4", """{"d":1}"""));
+
+        var proposed = Ok(_sut.Build(Snapshot(current), "h", Entry(7, state), CalculatorMode.Human));
+
         Assert.IsFalse(proposed.IsJsonEncrypted);
-        Assert.IsFalse(proposed.Configurations.Single().IsJsonEncrypted);
+        Assert.IsTrue(proposed.Configurations.Single(c => c.Id == "s1").IsJsonEncrypted, "current section flag kept");
+        Assert.IsFalse(proposed.Configurations.Single(c => c.Id == "s2").IsJsonEncrypted);
+        Assert.IsTrue(proposed.Configurations.Single(c => c.Id == "s3").IsJsonEncrypted, "entry section flag kept");
+        Assert.IsFalse(proposed.Configurations.Single(c => c.Id == "s4").IsJsonEncrypted);
+    }
+
+    [Test]
+    public void Human_EncryptedHeaderFlagOnlyInTheEntry_EncryptsTheResult()
+    {
+        var state = Header("h", "Db", Section("s1", """{"a":1}"""));
+        state.IsJsonEncrypted = true;
+
+        var proposed = Ok(_sut.Build(Snapshot(Header("h", "Db", Section("s1"))), "h", Entry(7, state), CalculatorMode.Human));
+
+        Assert.IsTrue(proposed.IsJsonEncrypted);
+        Assert.IsTrue(proposed.Configurations.Single().IsJsonEncrypted);
     }
 
     #endregion

@@ -15,7 +15,8 @@ namespace pote.Config.Admin.Api.Mcp.Tools;
 /// (<c>destructiveHint</c>; the client's permission prompt is the human gate). The owner of a change is the token
 /// (id and credential generation); the actor is the token's user, the token name and the caller IP; mode Agent.
 /// A preview refusal is a normal result with <c>canApply: false</c>; input that cannot be read, a missing scope and
-/// a refused apply are tool errors.
+/// a refused apply are tool errors. <c>apply_change</c> logs the result (header id, version, user and token name on
+/// success; refusal codes on refusal), never a token value or configuration content.
 /// </summary>
 [McpServerToolType]
 public class WriteTools
@@ -26,13 +27,16 @@ public class WriteTools
     private readonly ConfigurationChangeService _changes;
     private readonly IConfigurationRevertService _revert;
     private readonly IAdminDataProvider _data;
+    private readonly ILogger<WriteTools> _logger;
 
-    public WriteTools(AgentContext agent, ConfigurationChangeService changes, IConfigurationRevertService revert, IAdminDataProvider data)
+    public WriteTools(AgentContext agent, ConfigurationChangeService changes, IConfigurationRevertService revert, IAdminDataProvider data,
+        ILogger<WriteTools> logger)
     {
         _agent = agent;
         _changes = changes;
         _revert = revert;
         _data = data;
+        _logger = logger;
     }
 
     [McpServerTool(Name = "preview_change", ReadOnly = true, Destructive = false, OpenWorld = false)]
@@ -97,8 +101,16 @@ public class WriteTools
         var actor = new ChangeActor(_agent.Username, _agent.TokenName, _agent.CallerIp, CalculatorMode.Agent);
         var result = await _changes.Apply(Owner(), changeId, actor, cancellationToken);
         if (!result.Succeeded)
+        {
+            _logger.LogWarning("apply_change refused for {Username} (token {TokenName}): {RefusalCodes}",
+                actor.Username, actor.TokenName, string.Join(", ", result.Refusals.Select(r => r.Code)));
             throw new McpException(string.Join("; ", result.Refusals.Select(r => r.Message)));
-        return result.Applied!;
+        }
+
+        var applied = result.Applied!;
+        _logger.LogInformation("apply_change saved header {HeaderId} version {Version} for {Username} (token {TokenName})",
+            applied.Id, applied.Version, actor.Username, actor.TokenName);
+        return applied;
     }
 
     private ChangeOwner Owner() => ChangeOwner.Token(_agent.TokenId, _agent.TokenGeneration);

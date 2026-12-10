@@ -268,6 +268,68 @@ public class AgentReadServiceTests
     }
 
     [Test]
+    public void Resolve_ParserThrows_FixedTextWithoutTheExceptionMessage()
+    {
+        AddHeader("h1", "Billing", Section("s1", "{}"));
+        _parser.Parse(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>(),
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Func<string, string, string>>())
+            .Returns(Task.FromException<string>(new InvalidOperationException("failed near " + Secret)));
+
+        var ex = Assert.ThrowsAsync<McpException>(() => _sut.ResolveConfiguration("Billing", null, "Billing", "Test", default));
+
+        StringAssert.DoesNotContain(Secret, ex!.Message);
+        StringAssert.StartsWith("the configuration could not be resolved", ex.Message);
+    }
+
+    [Test]
+    public void Resolve_AmbiguousApplicationName_ErrorListsIds()
+    {
+        AddHeader("h1", "Billing", Section("s1", "{}"));
+        _data.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application>
+        {
+            new() { Id = "app1", Name = "Billing" }, new() { Id = "app3", Name = "BILLING" }
+        });
+
+        var ex = Assert.ThrowsAsync<McpException>(() => _sut.ResolveConfiguration("Billing", null, "billing", "Test", default));
+
+        StringAssert.Contains("app1", ex!.Message);
+        StringAssert.Contains("app3", ex.Message);
+        StringAssert.Contains("id", ex.Message);
+    }
+
+    [Test]
+    public void Resolve_AmbiguousEnvironmentName_ErrorListsIds()
+    {
+        AddHeader("h1", "Billing", Section("s1", "{}"));
+        _data.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Environment>
+        {
+            new() { Id = "env1", Name = "Test" }, new() { Id = "env3", Name = "test" }
+        });
+
+        var ex = Assert.ThrowsAsync<McpException>(() => _sut.ResolveConfiguration("Billing", null, "Billing", "TEST", default));
+
+        StringAssert.Contains("env1", ex!.Message);
+        StringAssert.Contains("env3", ex.Message);
+    }
+
+    [Test]
+    public async Task Resolve_AmbiguousApplicationName_ById_Works()
+    {
+        AddHeader("h1", "Billing", Section("s1", "{}"));
+        _data.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application>
+        {
+            new() { Id = "app1", Name = "Billing" }, new() { Id = "app3", Name = "Billing" }
+        });
+        _parser.Parse(Arg.Any<string>(), "app3", "env1", Arg.Any<Action<string>>(), Arg.Any<CancellationToken>(),
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Func<string, string, string>>())
+            .Returns("""{"a":1}""");
+
+        var dto = await _sut.ResolveConfiguration("Billing", null, "app3", "Test", default);
+
+        Assert.AreEqual(1, dto.Output!.Value.GetProperty("a").GetInt32());
+    }
+
+    [Test]
     public void Resolve_ByIdOnSharedName_ErrorListsIds()
     {
         AddHeader("h1", "Dup");
@@ -390,6 +452,31 @@ public class AgentReadServiceTests
         Assert.AreEqual(false, plain.IsActive);
         Assert.AreEqual("unknown", plain.UpdatedBy);
         Assert.AreEqual("""{"was":1}""", plain.Sections!.Single().Json);
+    }
+
+    [Test]
+    public async Task History_CurrentHeaderEncrypted_EveryEntryIsMetadataOnly()
+    {
+        // A human encrypted a header that was plaintext: v2 (current) encrypted, v1 plaintext with the same value.
+        var current = AddHeader("h1", "Db", Section("s1", "{\"p\":\"" + Secret + "\"}", encrypted: true));
+        _data.GetConfiguration("h1", Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(current);
+        var plainV1 = new ConfigurationHeader
+        {
+            Id = "h1", Name = "Db", IsActive = true, UpdatedBy = "alice", ChangeNote = "v1",
+            Configurations = new List<Configuration> { Section("s1", "{\"p\":\"" + Secret + "\"}") }
+        };
+        _data.GetHeaderHistory("h1", 1, 10, Arg.Any<CancellationToken>())
+            .Returns(new List<HeaderHistoryEntry> { Entry(1, plainV1) });
+
+        var dto = await _sut.GetConfigurationHistory("Db", null, 1, 10, default);
+
+        var entry = dto.Entries.Single();
+        Assert.IsTrue(entry.Encrypted);
+        Assert.IsNull(entry.Sections);
+        Assert.IsNull(entry.IsActive);
+        Assert.AreEqual("alice", entry.UpdatedBy);
+        Assert.AreEqual("v1", entry.ChangeNote);
+        Assert.IsTrue(dto.Current.Sections.All(s => s.Json == null));
     }
 
     [TestCase(0, 10)]

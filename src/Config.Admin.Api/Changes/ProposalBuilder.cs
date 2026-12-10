@@ -44,7 +44,9 @@ public sealed record ProposalIds(string HeaderId, IReadOnlyList<string> NewSecti
 /// <item>At least one section; each <c>json</c> is a JSON object; at least one application and one environment, each
 /// known (id or case-insensitive name).</item>
 /// <item>Section ids unique and non-deleted sections of the target.</item>
-/// <item>Names trimmed and non-empty; a create or a rename needs a name no other live header has (case-insensitive).</item>
+/// <item>Names trimmed and non-empty; a create or a rename needs a name of at most <see cref="MaxNameLength"/> characters
+/// without <c>#</c>, <c>"</c> or control characters that no other live header has (case-insensitive).</item>
+/// <item>An application or environment given by a name that several share is refused with their ids.</item>
 /// <item>Agent mode: an encrypted target (header flag or a non-deleted section flag) or <c>EncryptAllJson</c> is refused.</item>
 /// </list>
 /// The proposal keeps the header's active and encryption flags (create: active, unencrypted), lists the sections in
@@ -54,6 +56,9 @@ public sealed record ProposalIds(string HeaderId, IReadOnlyList<string> NewSecti
 /// </summary>
 public sealed class ProposalBuilder
 {
+    /// <summary>The length of <c>ConfigurationHeaders.Name</c> (NVARCHAR(200)).</summary>
+    public const int MaxNameLength = 200;
+
     /// <param name="ids">The preview's ids for a rebuild at apply; <c>null</c> for a preview (new ids).</param>
     /// <param name="nowUtc">The creation time of a created header in a preview.</param>
     public RebuildResult Build(ChangeInput input, ConfigurationSnapshot snapshot, CalculatorMode mode, ProposalIds? ids, DateTime nowUtc)
@@ -75,6 +80,9 @@ public sealed class ProposalBuilder
             refusals.Add(ChangeRefusal.Invalid("a create needs newName"));
         else if (!input.IsCreate && input.NewName != null && string.IsNullOrEmpty(newName))
             refusals.Add(ChangeRefusal.Invalid("newName must not be empty"));
+        else if (!string.IsNullOrEmpty(newName) && (input.IsCreate || current == null || !string.Equals(current.Name, newName, StringComparison.Ordinal))
+                 && NameProblem(newName) is { } nameProblem)
+            refusals.Add(ChangeRefusal.Invalid(nameProblem));
         else if (!string.IsNullOrEmpty(newName) && (input.IsCreate || (current != null && !HeaderLookup.NameEquals(current.Name, newName))))
         {
             var exceptId = current?.Id ?? ids?.HeaderId;
@@ -233,6 +241,20 @@ public sealed class ProposalBuilder
         }
     }
 
+    /// <summary>
+    /// Why a create or rename name cannot be stored or referenced; <c>null</c> when it can. <c>ConfigurationHeaders.Name</c>
+    /// is NVARCHAR(<see cref="MaxNameLength"/>); a name with <c>#</c> cannot be referenced (<c>$ref:A#B#</c> reads header
+    /// <c>A</c>), a <c>"</c> ends a whole-value reference, and control characters have no place in a name.
+    /// </summary>
+    private static string? NameProblem(string name)
+    {
+        if (name.Length > MaxNameLength)
+            return $"newName must be at most {MaxNameLength} characters";
+        if (name.Any(c => c == '#' || c == '"' || char.IsControl(c)))
+            return "newName must not contain '#', '\"' or control characters";
+        return null;
+    }
+
     private static void CheckJson(string? json, string label, List<ChangeRefusal> refusals)
     {
         JToken token;
@@ -266,7 +288,16 @@ public sealed class ProposalBuilder
         {
             var match = all.FirstOrDefault(k => string.Equals(k.Id, value, StringComparison.OrdinalIgnoreCase));
             if (match.Id == null)
-                match = all.FirstOrDefault(k => HeaderLookup.NameEquals(k.Name, value ?? string.Empty));
+            {
+                var byName = all.Where(k => HeaderLookup.NameEquals(k.Name, value ?? string.Empty)).ToList();
+                if (byName.Count > 1)
+                {
+                    refusals.Add(ChangeRefusal.Invalid(
+                        $"{kind} name '{value}' matches several {kind}s: {string.Join(", ", byName.Select(k => k.Id))}; call again with the id"));
+                    continue;
+                }
+                match = byName.FirstOrDefault();
+            }
             if (match.Id == null)
             {
                 refusals.Add(ChangeRefusal.Invalid($"unknown {kind} '{value}'; call list_{kind}s"));

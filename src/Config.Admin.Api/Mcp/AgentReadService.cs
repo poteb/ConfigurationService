@@ -13,7 +13,8 @@ namespace pote.Config.Admin.Api.Mcp;
 /// (spec: Encrypted headers, MCP tools → Read tools). The provider reads decrypt eagerly; the rules here make sure
 /// no decrypted content leaves: soft-deleted headers and sections are dropped from every result and count; an
 /// encrypted header (header flag or any non-deleted section flag) has no section JSON and is not resolved; history
-/// applies the same rule per entry; resolution is redacted with the display placeholder. Errors are
+/// applies the same rule per entry, and when the current header is encrypted every entry is metadata only (older
+/// plaintext entries usually hold the same values); resolution is redacted with the display placeholder. Errors are
 /// <see cref="McpException"/> (tool errors with a plain message).
 /// </summary>
 public class AgentReadService
@@ -24,12 +25,35 @@ public class AgentReadService
     private readonly IAdminDataProvider _data;
     private readonly ISecretDataAccess _secrets;
     private readonly IParser _parser;
+    private readonly ILogger _logger;
 
-    public AgentReadService(IAdminDataProvider data, ISecretDataAccess secrets, IParser parser)
+    public AgentReadService(IAdminDataProvider data, ISecretDataAccess secrets, IParser parser, ILogger<AgentReadService>? logger = null)
     {
         _data = data;
         _secrets = secrets;
         _parser = parser;
+        _logger = (ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+    }
+
+    /// <summary>
+    /// An application or environment by exact id, else by name (ordinal-ignore-case). Names are not unique: a name
+    /// that matches several is an error that lists the ids.
+    /// </summary>
+    private static T FindByIdOrName<T>(IEnumerable<T> items, string? value, Func<T, string> id, Func<T, string> name, string kind)
+        where T : class
+    {
+        var all = items.ToList();
+        var byId = all.FirstOrDefault(i => id(i) == value);
+        if (byId != null)
+            return byId;
+
+        var matches = all.Where(i => HeaderLookup.NameEquals(name(i), value ?? "")).ToList();
+        return matches.Count switch
+        {
+            0 => throw new McpException($"{kind} '{value}' not found; call list_{kind}s"),
+            1 => matches[0],
+            _ => throw new McpException($"{kind} name '{value}' matches several {kind}s: {string.Join(", ", matches.Select(id))}; call again with the id")
+        };
     }
 
     /// <summary>The display form of a placeholder for encrypted content: <c>&lt;encrypted: Header#path&gt;</c>.</summary>
@@ -89,12 +113,8 @@ public class AgentReadService
         var headers = await LiveHeaders(ct);
         var header = HeaderLookup.Find(headers, name, id);
 
-        var applications = await _data.GetApplications(ct);
-        var app = applications.FirstOrDefault(a => a.Id == application || HeaderLookup.NameEquals(a.Name, application ?? ""))
-                  ?? throw new McpException($"application '{application}' not found; call list_applications");
-        var environments = await _data.GetEnvironments(ct);
-        var env = environments.FirstOrDefault(e => e.Id == environment || HeaderLookup.NameEquals(e.Name, environment ?? ""))
-                  ?? throw new McpException($"environment '{environment}' not found; call list_environments");
+        var app = FindByIdOrName(await _data.GetApplications(ct), application, a => a.Id, a => a.Name, "application");
+        var env = FindByIdOrName(await _data.GetEnvironments(ct), environment, e => e.Id, e => e.Name, "environment");
 
         // Resolution goes by name: with a shared name the parser could pick another header than the selected one.
         var sameName = HeaderLookup.Named(headers, header.Name);
@@ -115,7 +135,9 @@ public class AgentReadService
         }
         catch (Exception ex) when (ex is not McpException and not OperationCanceledException)
         {
-            throw new McpException($"the configuration could not be resolved: {ex.Message}");
+            // The exception message can quote configuration content: a fixed text to the agent, the details in the log.
+            _logger.LogWarning(ex, "resolve_configuration failed for header {HeaderId}", header.Id);
+            throw new McpException($"the configuration could not be resolved ({ex.GetType().Name})");
         }
 
         if (string.IsNullOrWhiteSpace(resolved))
@@ -156,7 +178,9 @@ public class AgentReadService
         var current = await _data.GetConfiguration(header.Id, ct, includeHistory: false);
         var entries = await _data.GetHeaderHistory(header.Id, page, pageSize, ct);
 
-        return new HistoryDto(ToDto(current, names), entries.Select(e => ToEntryDto(e, names)).ToList());
+        // Once the current header is encrypted, older plaintext entries usually hold the same values: metadata only.
+        var currentEncrypted = IsEncrypted(current);
+        return new HistoryDto(ToDto(current, names), entries.Select(e => ToEntryDto(e, names, currentEncrypted)).ToList());
     }
 
     private async Task<List<ConfigurationHeader>> LiveHeaders(CancellationToken ct) =>
@@ -173,11 +197,11 @@ public class AgentReadService
             Sections(header, encrypted, names));
     }
 
-    private static HistoryEntryDto ToEntryDto(HeaderHistoryEntry entry, Names names)
+    private static HistoryEntryDto ToEntryDto(HeaderHistoryEntry entry, Names names, bool currentEncrypted)
     {
         var state = entry.Header;
         var updatedBy = UpdatedByDisplay(state.UpdatedBy, state.UpdatedByToken);
-        return IsEncrypted(state)
+        return currentEncrypted || IsEncrypted(state)
             ? new HistoryEntryDto(entry.Id, entry.CreatedUtc, updatedBy, state.ChangeNote, null, true, null)
             : new HistoryEntryDto(entry.Id, entry.CreatedUtc, updatedBy, state.ChangeNote, state.IsActive, false,
                 Sections(state, false, names));

@@ -311,7 +311,8 @@ public sealed class AffectedSetCalculator
             }
             catch (Exception ex)
             {
-                problems.Add($"resolution failed: {ex.GetType().Name}: {ex.Message}");
+                // Any exception message can quote configuration content: a fixed text with the type name only.
+                problems.Add($"resolution failed: {ex.GetType().Name}: the configuration could not be resolved");
             }
             finally
             {

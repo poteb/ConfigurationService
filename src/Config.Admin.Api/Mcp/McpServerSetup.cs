@@ -32,6 +32,21 @@ public static class McpServerSetup
     }
 
     /// <summary>
+    /// Fail fast before the app is built: with MCP on, <c>Mcp:RequestsPerMinute</c> must be 1 or more (the fixed-window
+    /// rate limiter needs a positive permit limit).
+    /// </summary>
+    public static void EnsureValidOptions(bool mcpOn, McpOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!mcpOn || options.RequestsPerMinute >= 1)
+            return;
+        var ex = new InvalidOperationException(
+            $"Mcp:RequestsPerMinute must be 1 or more when MCP is enabled (configured: {options.RequestsPerMinute})");
+        Serilog.Log.Fatal(ex, "Startup aborted: {Message}", ex.Message);
+        throw ex;
+    }
+
+    /// <summary>
     /// Registers the change services (spec: Proposed Change, Revert): the <see cref="ProposedChangeStore"/> singleton,
     /// the <see cref="ConfigurationChangeService"/>, the <see cref="ProposedChangeKind.Change"/> and
     /// <see cref="ProposedChangeKind.Revert"/> rebuilders, the <see cref="IConfigurationRevertService"/> and the clock.

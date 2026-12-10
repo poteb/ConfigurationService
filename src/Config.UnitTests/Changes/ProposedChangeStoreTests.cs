@@ -53,6 +53,28 @@ public class ProposedChangeStoreTests
     }
 
     [Test]
+    public void Add_MoreThan20ForOneOwner_DropsTheOldestOfThatOwner_OtherOwnersKept()
+    {
+        var a = ChangeOwner.Token(TokenA, "g1");
+        var b = ChangeOwner.Token(TokenB, "g1");
+        var ofB = _sut.Add(Change(b));
+        var ofA = Enumerable.Range(0, ProposedChangeStore.MaxPendingPerOwner + 2).Select(_ => _sut.Add(Change(a))).ToList();
+
+        Assert.AreEqual(ProposedChangeStore.MaxPendingPerOwner + 1, _sut.Count);
+        Assert.IsNull(_sut.TryConsume(ofA[0].ChangeId, a, Now), "oldest dropped");
+        Assert.IsNull(_sut.TryConsume(ofA[1].ChangeId, a, Now), "second oldest dropped");
+        Assert.IsNotNull(_sut.TryConsume(ofA[2].ChangeId, a, Now));
+        Assert.IsNotNull(_sut.TryConsume(ofA[^1].ChangeId, a, Now));
+        Assert.IsNotNull(_sut.TryConsume(ofB.ChangeId, b, Now), "another owner's change is kept");
+    }
+
+    [Test]
+    public void MaxPendingPerOwner_Is20()
+    {
+        Assert.AreEqual(20, ProposedChangeStore.MaxPendingPerOwner);
+    }
+
+    [Test]
     public void TryConsume_Owner_GetsTheChangeOnce()
     {
         var owner = ChangeOwner.Token(TokenA, "g1");

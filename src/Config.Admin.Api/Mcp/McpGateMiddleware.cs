@@ -6,7 +6,8 @@ namespace pote.Config.Admin.Api.Mcp;
 /// First middleware after Swagger (before CORS and authentication):
 /// when MCP is off, <c>/mcp</c> and <c>/api/tokens*</c> answer 404 (also for anonymous requests);
 /// when MCP is on, a request to <c>/mcp</c> with an <c>Origin</c> header that is not in
-/// <see cref="McpOptions.AllowedOrigins"/> answers 403. A request without <c>Origin</c> passes.
+/// <see cref="McpOptions.AllowedOrigins"/> answers 403 and logs a warning (the origin and the remote IP only). A
+/// request without <c>Origin</c> passes.
 /// </summary>
 public class McpGateMiddleware
 {
@@ -16,12 +17,14 @@ public class McpGateMiddleware
     private readonly RequestDelegate _next;
     private readonly McpOptions _options;
     private readonly bool _isOn;
+    private readonly ILogger<McpGateMiddleware> _logger;
 
-    public McpGateMiddleware(RequestDelegate next, McpOptions options, AuthSettings authSettings)
+    public McpGateMiddleware(RequestDelegate next, McpOptions options, AuthSettings authSettings, ILogger<McpGateMiddleware> logger)
     {
         _next = next;
         _options = options;
         _isOn = options.IsOn(authSettings);
+        _logger = logger;
     }
 
     public Task InvokeAsync(HttpContext context)
@@ -41,6 +44,8 @@ public class McpGateMiddleware
             var origin = context.Request.Headers.Origin.ToString();
             if (origin.Length > 0 && !_options.AllowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase))
             {
+                _logger.LogWarning("MCP request rejected: Origin {Origin} is not allowed (remote IP {RemoteIp})",
+                    origin, context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return Task.CompletedTask;
             }

@@ -103,8 +103,10 @@ builder.Services.AddSingleton(authSettings);
 var mcpOptions = builder.Configuration.GetSection("Mcp").Get<McpOptions>() ?? new McpOptions();
 builder.Services.AddSingleton(mcpOptions);
 var mcpOn = mcpOptions.IsOn(authSettings);
-// Fail fast before Build(): tokens need user storage, which only the SqlServer provider has.
+// Fail fast before Build(): tokens need user storage, which only the SqlServer provider has, and the MCP rate limit
+// needs Mcp:RequestsPerMinute >= 1.
 McpServerSetup.EnsureSupportedDataProvider(mcpOn, dataProviderType);
+McpServerSetup.EnsureValidOptions(mcpOn, mcpOptions);
 IAuthProviderSetup authProvider = authSettings.Provider.Equals("Local", StringComparison.OrdinalIgnoreCase)
     ? new LocalAuthProviderSetup(mcpOn)
     : throw new InvalidOperationException($"Unknown Auth:Provider '{authSettings.Provider}'. Only 'Local' is supported.");

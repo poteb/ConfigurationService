@@ -150,6 +150,67 @@ public class ProposalBuilderTests
         AssertRefused(Build(Create(" database ", In()), Snapshot(existing)), ChangeRefusalCode.NameTaken, "'database' already exists");
     }
 
+    [Test]
+    public void Create_Name200Characters_Allowed_201Refused()
+    {
+        Assert.IsFalse(Build(Create(new string('n', 200), In()), Snapshot()).IsRefused);
+        AssertRefused(Build(Create(new string('n', 201), In()), Snapshot()), ChangeRefusalCode.Invalid, "at most 200 characters");
+    }
+
+    [TestCase("A#B")]
+    [TestCase("A\"B")]
+    [TestCase("A\tB")]
+    [TestCase("A\u0001B")]
+    public void Create_NameWithHashQuoteOrControlCharacter_Refused(string name)
+    {
+        AssertRefused(Build(Create(name, In()), Snapshot()), ChangeRefusalCode.Invalid, "newName must not contain");
+    }
+
+    [Test]
+    public void Rename_InvalidName_Refused()
+    {
+        var current = Header("h", "Db", Section("s1"));
+
+        AssertRefused(Build(new ChangeInput("Db", null, "Db#2", 3, new[] { In(id: "s1") }), Snapshot(current)), ChangeRefusalCode.Invalid,
+            "newName must not contain");
+        AssertRefused(Build(new ChangeInput("Db", null, new string('x', 201), 3, new[] { In(id: "s1") }), Snapshot(current)),
+            ChangeRefusalCode.Invalid, "at most 200 characters");
+    }
+
+    #endregion
+
+    #region ambiguous application and environment names
+
+    private static ConfigurationSnapshot SnapshotWithSharedNames(params ConfigurationHeader[] headers)
+    {
+        var apps = new[] { new Application { Id = "app1", Name = "Billing" }, new Application { Id = "app3", Name = "BILLING" } };
+        var envs = new[] { new Environment { Id = "env1", Name = "test", AgentsMayWrite = true }, new Environment { Id = "env3", Name = "Test" } };
+        return new ConfigurationSnapshot(headers, apps, envs, false,
+            new DatabaseStamp(headers.Select(h => new HeaderVersion(h.Id, h.Version)), apps.Select(a => a.Id),
+                envs.Select(e => new EnvironmentFlag(e.Id, e.AgentsMayWrite)), false));
+    }
+
+    [Test]
+    public void AmbiguousApplicationOrEnvironmentName_RefusedWithIds()
+    {
+        var apps = Build(Create("N", In(apps: new[] { "billing" }, envs: new[] { "env1" })), SnapshotWithSharedNames());
+        AssertRefused(apps, ChangeRefusalCode.Invalid, "app1, app3");
+        StringAssert.Contains("id", Messages(apps).Single());
+
+        var envs = Build(Create("N", In(apps: new[] { "app1" }, envs: new[] { "TEST" })), SnapshotWithSharedNames());
+        AssertRefused(envs, ChangeRefusalCode.Invalid, "env1, env3");
+    }
+
+    [Test]
+    public void AmbiguousName_ById_Allowed()
+    {
+        var result = Build(Create("N", In(apps: new[] { "APP3" }, envs: new[] { "env3" })), SnapshotWithSharedNames());
+
+        Assert.IsFalse(result.IsRefused, string.Join(" | ", Messages(result)));
+        CollectionAssert.AreEqual(new[] { "app3" }, result.Proposed!.Configurations[0].Applications);
+        CollectionAssert.AreEqual(new[] { "env3" }, result.Proposed.Configurations[0].Environments);
+    }
+
     #endregion
 
     #region sections
