@@ -9,9 +9,11 @@
 	import UserIcon from '@lucide/svelte/icons/user';
 	import KeyIcon from '@lucide/svelte/icons/key';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
+	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import { changePassword, logout } from '#lib/api/authApi.js';
 	import { clearSession, getSession } from '#lib/auth/session.svelte.js';
 	import { validatePassword } from '#lib/auth/passwordPolicy.js';
+	import { provider } from '#lib/stores/provider.svelte.js';
 
 	const session = getSession();
 
@@ -67,6 +69,12 @@
 			<DropdownMenu.Item onclick={() => (changeOpen = true)}>
 				<KeyIcon class="size-4" /> Change password
 			</DropdownMenu.Item>
+			<!-- Hidden while the provider loads and when MCP is off (fail closed). -->
+			{#if provider.mcpEnabled}
+				<DropdownMenu.Item onclick={() => goto('/access-tokens')}>
+					<KeyRoundIcon class="size-4" /> Access tokens
+				</DropdownMenu.Item>
+			{/if}
 		{/if}
 		<DropdownMenu.Item onclick={onLogout}>
 			<LogOutIcon class="size-4" /> Log out

@@ -8,7 +8,8 @@ export type LoginResponse = {
 	isGuest: boolean;
 };
 
-export type ProviderResponse = { type: string };
+/** `mcpEnabled` shows the Access tokens page; missing means off (fail closed). */
+export type ProviderResponse = { type: string; mcpEnabled?: boolean };
 
 export type UserInfo = {
 	id: string;

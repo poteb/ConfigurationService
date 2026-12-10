@@ -4,6 +4,7 @@
 	import AppShell from '#lib/components/AppShell.svelte';
 	import { loadRuntimeConfig } from '#lib/runtime-config.js';
 	import { getSession, loadSession } from '#lib/auth/session.svelte.js';
+	import { loadProvider } from '#lib/stores/provider.svelte.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
@@ -15,6 +16,8 @@
 	loadRuntimeConfig().then(
 		() => {
 			loadSession();
+			// Provider metadata (mcpEnabled) loads in the background; it does not block boot.
+			void loadProvider();
 			bootState = 'ready';
 		},
 		(error: Error) => {
