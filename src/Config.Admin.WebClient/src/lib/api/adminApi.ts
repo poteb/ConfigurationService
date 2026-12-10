@@ -1,5 +1,5 @@
 import type { components } from './generated';
-import { deleteJson, getJson, postJson, seg, type ApiResult } from './client';
+import { deleteJson, getJson, postJson, putJson, seg, type ApiResult } from './client';
 
 type S = components['schemas'];
 export type ApiConfigurationHeader = S['ConfigurationHeader'];
@@ -22,6 +22,14 @@ export type HeaderHistoryResponse = S['HeaderHistoryResponse'];
 export type ConfigurationHistoryResponse = S['ConfigurationHistoryResponse'];
 export type DependencyGraphResponse = S['DependencyGraphResponse'];
 export type ParseRequest = S['ParseRequest'];
+export type ConfigurationRevisionsResponse = S['ConfigurationRevisionsResponse'];
+export type RevisionCurrent = S['RevisionCurrent'];
+export type RevisionEntry = S['RevisionEntry'];
+export type PreviewResult = S['PreviewResult'];
+export type PreviewChange = S['PreviewChange'];
+export type PreviewDiffEntry = S['PreviewDiffEntry'];
+export type PreviewPair = S['PreviewPair'];
+export type RevertApplyResponse = S['RevertApplyResponse'];
 
 // Configurations
 export const getConfigurations = (): Promise<ApiResult<ConfigurationsResponse>> =>
@@ -45,6 +53,23 @@ export const getConfigurationHistory = (
 	pageSize: number
 ): Promise<ApiResult<ConfigurationHistoryResponse>> =>
 	postJson('Configurations/history', { headerId, id: gid, page, pageSize });
+
+// Header-level revisions and Revert (human mode). A refused preview (409, 404) carries
+// the preview result in `error.body`; a refused apply carries its refusals in `error.errors`.
+export const getRevisions = (
+	id: string,
+	page: number,
+	pageSize: number
+): Promise<ApiResult<ConfigurationRevisionsResponse>> =>
+	getJson(`Configurations/${seg(id)}/revisions?page=${seg(page)}&pageSize=${seg(pageSize)}`);
+export const previewRevert = (
+	id: string,
+	historyId: number,
+	expectedVersion: number
+): Promise<ApiResult<PreviewResult>> =>
+	postJson(`Configurations/${seg(id)}/revert/preview`, { historyId, expectedVersion });
+export const applyRevert = (changeId: string): Promise<ApiResult<RevertApplyResponse>> =>
+	postJson('Configurations/revert/apply', { changeId });
 
 // Secrets. Note: the Blazor client called POST Secrets/delete/{id}, a route that
 // does not exist on the Admin API (it always 404'd and the client ignored the
@@ -70,6 +95,9 @@ export const postEnvironment = (env: ApiEnvironment): Promise<ApiResult<void>> =
 	postJson('Environments', env);
 export const deleteEnvironment = (id: string): Promise<ApiResult<void>> =>
 	deleteJson(`Environments?id=${seg(id)}`);
+/** Admin only. */
+export const setAgentsMayWrite = (envId: string, value: boolean): Promise<ApiResult<void>> =>
+	putJson(`Environments/${seg(envId)}/agents-may-write`, { value });
 
 // Settings / ApiKeys / DependencyGraph
 export const getSettings = (): Promise<ApiResult<SettingsResponse>> => getJson('Settings');

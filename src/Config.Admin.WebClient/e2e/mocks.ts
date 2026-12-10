@@ -90,9 +90,32 @@ export function makeFixtures() {
 		/** Other users' tokens, shown in GET api/tokens/all next to the own ones. */
 		otherUsersTokens: [] as MockAdminToken[],
 		/** Token values the mock API has returned, in order. */
-		issuedTokenValues: [] as string[]
+		issuedTokenValues: [] as string[],
+		/** GET Environments. */
+		environments: [{ id: 'env-1', name: 'Test', agentsMayWrite: false }] as MockEnvironment[],
+		/** Bodies of PUT Environments/{id}/agents-may-write, with the id. */
+		agentsMayWriteRequests: [] as { id: string; body: unknown }[],
+		/** GET Configurations/{id}/revisions (any id); null answers 404. */
+		revisions: null as MockRevisions | null,
+		/** How many times GET Configurations/{id}/revisions was called. */
+		revisionsRequests: 0,
+		/** POST Configurations/{id}/revert/preview answer. */
+		revertPreview: { status: 200, body: {} as unknown },
+		/** Bodies of POST Configurations/{id}/revert/preview, with the id. */
+		revertPreviewRequests: [] as { id: string; body: unknown }[],
+		/** POST Configurations/revert/apply answer. */
+		revertApply: { status: 200, body: { version: 5 } as unknown },
+		/** Bodies of POST Configurations/revert/apply. */
+		revertApplyRequests: [] as unknown[]
 	};
 }
+
+export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean };
+
+export type MockRevisions = {
+	current: { version: number; updatedUtc: string; updatedBy: string; changeNote: string | null };
+	entries: { historyId: number; replacedUtc: string; updatedBy: string; changeNote: string | null }[];
+};
 
 export type MockToken = {
 	id: string;
@@ -147,7 +170,7 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 				status: 204,
 				headers: {
 					'Access-Control-Allow-Origin': '*',
-					'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+					'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
 					'Access-Control-Allow-Headers': '*'
 				}
 			});
@@ -243,6 +266,23 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		if (path === '/Configurations/headerhistory' && method === 'POST')
 			return json({ headers: [] });
 		if (path === '/Configurations/history' && method === 'POST') return json({ history: [] });
+		if (path === '/Configurations/revert/apply' && method === 'POST') {
+			fixtures.revertApplyRequests.push(route.request().postDataJSON());
+			return json(fixtures.revertApply.body, fixtures.revertApply.status);
+		}
+		const revisionsMatch = /^\/Configurations\/([^/]+)\/revisions$/.exec(path);
+		if (revisionsMatch && method === 'GET') {
+			fixtures.revisionsRequests++;
+			return fixtures.revisions ? json(fixtures.revisions) : json({}, 404);
+		}
+		const previewMatch = /^\/Configurations\/([^/]+)\/revert\/preview$/.exec(path);
+		if (previewMatch && method === 'POST') {
+			fixtures.revertPreviewRequests.push({
+				id: previewMatch[1],
+				body: route.request().postDataJSON()
+			});
+			return json(fixtures.revertPreview.body, fixtures.revertPreview.status);
+		}
 		const configMatch = /^\/Configurations\/([^/]+)$/.exec(path);
 		if (configMatch && method === 'GET') {
 			const found = fixtures.configurations.find((c) => c.id === configMatch[1]);
@@ -262,7 +302,22 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		}
 
 		if (path === '/Applications') return json({ applications: [{ id: 'app-1', name: 'DemoApp' }] });
-		if (path === '/Environments') return json({ environments: [{ id: 'env-1', name: 'Test' }] });
+		if (path === '/Environments' && method === 'GET')
+			return json({ environments: fixtures.environments });
+		if (path === '/Environments') return json({});
+		const agentsMatch = /^\/Environments\/([^/]+)\/agents-may-write$/.exec(path);
+		if (agentsMatch && method === 'PUT') {
+			const body = route.request().postDataJSON() as { value: boolean };
+			fixtures.agentsMayWriteRequests.push({ id: agentsMatch[1], body });
+			const env = fixtures.environments.find((e) => e.id === agentsMatch[1]);
+			if (!env) return json({}, 404);
+			env.agentsMayWrite = body.value;
+			return route.fulfill({
+				status: 200,
+				headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+				body: ''
+			});
+		}
 		if (path === '/Settings' && method === 'GET')
 			return json({ settings: { encryptAllJson: false } });
 		if (path === '/Settings' && method === 'POST') return json({});

@@ -19,6 +19,7 @@
 	import DeleteDialog from './dialogs/DeleteDialog.svelte';
 	import DuplicateNameDialog from './dialogs/DuplicateNameDialog.svelte';
 	import ReorderDialog from './dialogs/ReorderDialog.svelte';
+	import HeaderHistoryPanel from './HeaderHistoryPanel.svelte';
 	import SectionPanel from './SectionPanel.svelte';
 	import UsagesPanel from './UsagesPanel.svelte';
 	import { toast } from 'svelte-sonner';
@@ -39,6 +40,7 @@
 	let secretNames = $state<string[]>([]);
 	let encryptAllJson = $state(false);
 	let saveError = $state('');
+	let savedCount = $state(0);
 	let expandedSections = $state<string[]>([]);
 	let originalSections = new Map<string, Section>();
 
@@ -157,6 +159,7 @@
 		const result = await descriptor.api.save($state.snapshot(header));
 		if (result.ok) {
 			clearTestState(header.id);
+			savedCount++;
 			if (hadDeleted) {
 				await load();
 			} else {
@@ -371,6 +374,10 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if descriptor.kind === 'configuration' && !isNew}
+			<HeaderHistoryPanel headerId={header.id} dirty={isDirty} {savedCount} onReverted={load} />
+		{/if}
 
 		{#if saveError}
 			<div class="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-sm whitespace-pre-line text-destructive">

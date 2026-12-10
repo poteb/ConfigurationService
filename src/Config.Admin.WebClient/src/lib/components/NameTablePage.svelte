@@ -14,6 +14,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import { toast } from 'svelte-sonner';
+	import type { Snippet } from 'svelte';
 
 	type Row = { id: string; name: string; isDeleted: boolean };
 
@@ -21,12 +22,17 @@
 		title,
 		fetchAll,
 		saveOne,
-		deleteOne
+		deleteOne,
+		extraHead,
+		extraCell
 	}: {
 		title: string;
 		fetchAll: () => Promise<ApiResult<Row[]>>;
 		saveOne: (row: Row) => Promise<ApiResult<void>>;
 		deleteOne: (id: string) => Promise<ApiResult<void>>;
+		/** Optional extra column after Name: its header cell content and its row cell content. */
+		extraHead?: Snippet;
+		extraCell?: Snippet<[Row]>;
 	} = $props();
 
 	let rows = $state<Row[]>([]);
@@ -108,6 +114,7 @@
 		<Table.Header>
 			<Table.Row>
 				<Table.Head class="w-72">Name</Table.Head>
+				{#if extraHead}<Table.Head>{@render extraHead()}</Table.Head>{/if}
 				<Table.Head>Usages</Table.Head>
 				<Table.Head class="w-8"></Table.Head>
 			</Table.Row>
@@ -116,6 +123,7 @@
 			{#each rows as row (row.id)}
 				<Table.Row class={row.isDeleted ? 'opacity-50 line-through' : ''}>
 					<Table.Cell><Input bind:value={row.name} placeholder="enter name" disabled={row.isDeleted} /></Table.Cell>
+					{#if extraCell}<Table.Cell>{@render extraCell(row)}</Table.Cell>{/if}
 					<Table.Cell>
 						<UsagesPanel headerId={row.id} editRoute={(gid) => `/EditConfiguration/${encodeURIComponent(gid)}`} />
 					</Table.Cell>
