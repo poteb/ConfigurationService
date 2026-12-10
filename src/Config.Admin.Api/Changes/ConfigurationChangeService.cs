@@ -8,9 +8,9 @@ namespace pote.Config.Admin.Api.Changes;
 /// <summary>What to preview: the kind, its input and the version the header must have (<c>null</c> for a create).</summary>
 /// <param name="HeaderId">Revert: the header (resolved by the caller). Change: <c>null</c> (the input names the target).</param>
 /// <param name="HistoryId">Revert only.</param>
-public sealed record ProposalDraft(ProposedChangeKind Kind, ChangeInput? Input, string? HeaderId, int? HistoryId, int? ExpectedVersion)
+public sealed record ProposalRequest(ProposedChangeKind Kind, ChangeInput? Input, string? HeaderId, int? HistoryId, int? ExpectedVersion)
 {
-    public static ProposalDraft Change(ChangeInput input) => new(ProposedChangeKind.Change, input, null, null, input.ExpectedVersion);
+    public static ProposalRequest Change(ChangeInput input) => new(ProposedChangeKind.Change, input, null, null, input.ExpectedVersion);
 }
 
 /// <summary>
@@ -46,7 +46,7 @@ public sealed class ApplyResult
 
 /// <summary>
 /// Preview and apply of configuration changes (spec: Proposed Change, Affected-environment rule, New-problem rule,
-/// Encrypted headers → Writes, Version and write serialization, Audit). Used by the MCP write tools and, in task 09,
+/// Encrypted headers → Writes, Version and write serialization, Audit). Used by the MCP write tools and
 /// by the UI Revert. Agent mode enforces every rule; human mode skips the environment limit, the encryption rules
 /// and the truncation rule (version, fingerprint and new-problem rules apply to both).
 /// <para>
@@ -85,14 +85,14 @@ public sealed class ConfigurationChangeService
     }
 
     /// <summary>
-    /// Evaluates the draft and returns the preview. Refusals are part of the result (never thrown). When it can be
+    /// Evaluates the request and returns the preview. Refusals are part of the result (never thrown). When it can be
     /// applied (no refusals; agent mode: not truncated) the change is stored for <paramref name="owner"/> and the
     /// result carries its id and expiry.
     /// </summary>
-    public async Task<PreviewResult> Preview(ChangeOwner owner, ProposalDraft draft, CalculatorMode mode, string? changeNote, CancellationToken cancellationToken)
+    public async Task<PreviewResult> Preview(ChangeOwner owner, ProposalRequest request, CalculatorMode mode, string? changeNote, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(request);
 
         changeNote = string.IsNullOrWhiteSpace(changeNote) ? null : changeNote.Trim();
         if (changeNote is { Length: > MaxChangeNoteLength })
@@ -108,13 +108,13 @@ public sealed class ConfigurationChangeService
             return PreviewResult.Refused(new[] { new ChangeRefusal(ChangeRefusalCode.Unavailable, ex.Message) });
         }
 
-        var pending = new ProposedChange
+        var change = new ProposedChange
         {
-            Owner = owner, Kind = draft.Kind, HistoryId = draft.HistoryId, HeaderId = draft.HeaderId, Input = draft.Input,
-            ExpectedVersion = draft.ExpectedVersion, Mode = mode, ChangeNote = changeNote
+            Owner = owner, Kind = request.Kind, HistoryId = request.HistoryId, HeaderId = request.HeaderId, Input = request.Input,
+            ExpectedVersion = request.ExpectedVersion, Mode = mode, ChangeNote = changeNote
         };
 
-        var evaluation = await Evaluate(pending, snapshot, cancellationToken);
+        var evaluation = await Evaluate(change, snapshot, cancellationToken);
         if (evaluation.Result == null)
             return PreviewResult.Refused(evaluation.Refusals);
 
@@ -138,7 +138,7 @@ public sealed class ConfigurationChangeService
             return preview;
 
         var proposed = evaluation.Rebuild!.Proposed!;
-        var stored = _store.Add(pending with
+        var stored = _store.Add(change with
         {
             HeaderId = proposed.Id, ProposedHeader = proposed, Fingerprint = result.Fingerprint, Stamp = result.Stamp
         });
@@ -269,13 +269,27 @@ public sealed class ConfigurationChangeService
         return new Evaluation(rebuild, result, refusals);
     }
 
-    /// <summary>One refusal per configuration and problem, listing its pairs: "new problem in 'X' for Billing × test: …".</summary>
-    private static IEnumerable<ChangeRefusal> NewProblemRefusals(AffectedSetResult result) =>
-        result.Pairs
+    /// <summary>
+    /// One refusal per configuration and problem, listing its pairs: "new problem in 'X' for Billing × test: …".
+    /// Agent mode, in addition: an encrypted header is not resolved, so its problems are unknown; when it references
+    /// the changed header directly, a rename or a removed pair of the changed header is refused (one refusal per
+    /// encrypted header, without content).
+    /// </summary>
+    private static IEnumerable<ChangeRefusal> NewProblemRefusals(AffectedSetResult result)
+    {
+        var refusals = result.Pairs
             .SelectMany(p => p.NewProblems.Distinct(StringComparer.Ordinal).Select(problem => (p.HeaderName, Problem: problem, Pair: $"{p.ApplicationName} × {p.EnvironmentName}")))
             .GroupBy(x => (x.HeaderName, x.Problem))
             .Select(g => new ChangeRefusal(ChangeRefusalCode.NewProblem,
-                $"new problem in '{g.Key.HeaderName}' for {string.Join(", ", g.Select(x => x.Pair))}: {g.Key.Problem}"));
+                $"new problem in '{g.Key.HeaderName}' for {string.Join(", ", g.Select(x => x.Pair))}: {g.Key.Problem}"))
+            .ToList();
+
+        if (result.Mode == CalculatorMode.Agent && (result.RenamesChangedHeader || result.RemovesChangedHeaderPair))
+            refusals.AddRange(result.EncryptedReferencers.Select(name => new ChangeRefusal(ChangeRefusalCode.NewProblem,
+                $"encrypted configuration '{name}' references this configuration; a rename or a removed scope could break it, and agents cannot check encrypted content; use the admin UI")));
+
+        return refusals;
+    }
 
     private async Task<ChangeRefusal?> FastVersionCheck(string headerId, int expectedVersion, CancellationToken cancellationToken)
     {

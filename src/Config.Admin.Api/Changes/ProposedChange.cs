@@ -30,7 +30,7 @@ public enum ProposedChangeKind
     /// <summary>A create or update from <c>preview_change</c> (<see cref="ProposalBuilder"/>).</summary>
     Change,
 
-    /// <summary>A header back to one of its history entries (task 09).</summary>
+    /// <summary>A header back to one of its history entries.</summary>
     Revert
 }
 

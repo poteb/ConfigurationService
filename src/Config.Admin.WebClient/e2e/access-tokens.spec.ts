@@ -59,6 +59,10 @@ test('user menu shows Access tokens when MCP is on and opens the page', async ({
 	await expect(page).toHaveURL(/\/access-tokens$/);
 	await expect(page.getByRole('cell', { name: 'laptop' })).toBeVisible();
 	await expect(page.getByText(/claude mcp add --transport http configservice http:\/\/localhost:34246\/mcp/)).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Connect an AI agent' })).toHaveAttribute(
+		'href',
+		'https://github.com/poteb/ConfigurationService#connect-an-ai-agent'
+	);
 	// The Access tokens page is not in the main menu.
 	await expect(page.getByRole('link', { name: 'Access tokens' })).toHaveCount(0);
 });

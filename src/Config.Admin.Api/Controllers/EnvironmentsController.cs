@@ -87,7 +87,8 @@ public class EnvironmentsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to set \"Agents may write\" on environment {EnvironmentId}", id);
-            return Problem(ex.Message);
+            // A fixed text: the exception message can hold database details.
+            return Problem("Failed to change \"Agents may write\".");
         }
     }
 

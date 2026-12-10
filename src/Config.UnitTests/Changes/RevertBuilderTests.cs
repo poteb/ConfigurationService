@@ -274,6 +274,18 @@ public class RevertBuilderTests
             ChangeRefusalCode.NameTaken, "'DbOld' already exists");
     }
 
+    [TestCase(CalculatorMode.Agent)]
+    [TestCase(CalculatorMode.Human)]
+    public void NameNotChanged_SharedWithAnotherLiveHeader_Allowed(CalculatorMode mode)
+    {
+        // Header names are not unique in existing data; a revert that keeps the name is not a rename.
+        var snapshot = Snapshot(Header("h", "Db", Section("s1")), Header("o", "db", Section("o1")));
+
+        var proposed = Ok(_sut.Build(snapshot, "h", Entry(7, Header("h", "DB", Section("s1", """{"a":1}"""))), mode));
+
+        Assert.AreEqual("DB", proposed.Name);
+    }
+
     [Test]
     public void DeletedApplicationAndEnvironment_Dropped_SectionWithoutAny_Kept()
     {

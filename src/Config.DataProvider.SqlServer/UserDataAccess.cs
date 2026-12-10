@@ -436,7 +436,13 @@ public class UserDataAccess : IUserDataAccess
     {
         // Bounded batch, as CleanupExpired does for sessions.
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
-        await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE TOP (1000) FROM [PersonalAccessTokens] WHERE [ExpiresUtc] < @cutoff", new { cutoff }, cancellationToken: cancellationToken));
+        await conn.ExecuteAsync(new CommandDefinition(CleanupExpiredTokensSql, new { cutoff }, cancellationToken: cancellationToken));
     }
+
+    /// <summary>
+    /// Deletes one bounded batch (1000 rows) of tokens that expired before <c>@cutoff</c>. SQL Server only
+    /// (<c>DELETE TOP</c>); the SQLite test subclass replaces it.
+    /// </summary>
+    protected virtual string CleanupExpiredTokensSql =>
+        "DELETE TOP (1000) FROM [PersonalAccessTokens] WHERE [ExpiresUtc] < @cutoff";
 }

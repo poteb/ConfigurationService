@@ -1,37 +1,20 @@
 /**
  * Pure helpers for the header history panel and the Revert dialog: diff lines, grouping,
- * pair and author labels, and the status texts of a preview result (field names as the
- * Admin API `PreviewResult`).
+ * pair and author labels, and the status texts of a preview result (the generated Admin API
+ * `PreviewResult` types).
  */
+import type {
+	PreviewChange,
+	PreviewDiffEntry,
+	PreviewPair,
+	PreviewResult
+} from '#lib/api/adminApi.js';
 import type { ApiError } from '#lib/api/client.js';
 
-export type DiffEntry = {
-	path?: string | null;
-	op?: string | null;
-	before?: unknown;
-	after?: unknown;
-};
-
-export type Pair = { application?: string | null; environment?: string | null };
-
-export type Change = {
-	configuration?: string | null;
-	encrypted?: boolean;
-	pairs?: Pair[] | null;
-	diff?: DiffEntry[] | null;
-	newProblems?: string[] | null;
-};
-
-export type Preview = {
-	changeId?: string | null;
-	canApply?: boolean;
-	refusals?: string[] | null;
-	affectedEnvironments?: string[] | null;
-	storedOnly?: boolean;
-	changes?: Change[] | null;
-	truncated?: boolean;
-	omittedChanges?: number;
-};
+export type DiffEntry = PreviewDiffEntry;
+export type Pair = PreviewPair;
+export type Change = PreviewChange;
+export type Preview = PreviewResult;
 
 export const CONFLICT_MESSAGE =
 	'This configuration was changed since you opened it; reload and try again';

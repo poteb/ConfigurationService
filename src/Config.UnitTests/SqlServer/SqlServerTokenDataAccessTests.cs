@@ -374,6 +374,27 @@ public class SqlServerTokenDataAccessTests
 
     #endregion
 
+    #region CleanupExpiredTokens
+
+    [Test]
+    public async Task CleanupExpiredTokens_DeletesOnlyTokensExpiredBeforeTheCutoff()
+    {
+        var user = await AddUser("anna");
+        var cutoff = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc);
+        var old = NewToken(user.Id, "old", cutoff.AddDays(-1));
+        var justBefore = NewToken(user.Id, "just-before", cutoff.AddSeconds(-1));
+        var atCutoff = NewToken(user.Id, "at-cutoff", cutoff);
+        var live = NewToken(user.Id, "live", cutoff.AddDays(30));
+        foreach (var token in new[] { old, justBefore, atCutoff, live })
+            await _sut.InsertToken(token, 10, Ct);
+
+        await _sut.CleanupExpiredTokens(cutoff, Ct);
+
+        CollectionAssert.AreEquivalent(new[] { "at-cutoff", "live" }, (await _sut.GetTokensForUser(user.Id, Ct)).Select(t => t.Name));
+    }
+
+    #endregion
+
     #region User delete and credential revocation
 
     [Test]

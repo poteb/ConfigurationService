@@ -112,6 +112,28 @@ public class EnvironmentsControllerTests
     }
 
     [Test]
+    public async Task SetAgentsMayWrite_Failure_Returns500WithFixedMessage_LogsTheException()
+    {
+        var logger = Substitute.For<ILogger<EnvironmentsController>>();
+        var controller = new EnvironmentsController(logger, _dataProvider, _memoryCache, _auditLogHandler) { ControllerContext = _controller.ControllerContext };
+        var failure = new InvalidOperationException("Login failed for user 'sa' on server db01");
+        _dataProvider.SetAgentsMayWrite("e1", true, Arg.Any<Func<DbConnection, DbTransaction, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<bool>(failure));
+
+        var result = await controller.SetAgentsMayWrite("e1", new AgentsMayWriteRequest { Value = true }, CancellationToken.None);
+
+        var problem = (ObjectResult)result;
+        Assert.AreEqual(500, problem.StatusCode);
+        var details = (ProblemDetails)problem.Value!;
+        Assert.AreEqual("Failed to change \"Agents may write\".", details.Detail);
+        StringAssert.DoesNotContain("db01", details.Detail);
+        Assert.IsTrue(logger.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ILogger.Log)
+                                                     && (LogLevel)c.GetArguments()[0]! == LogLevel.Error
+                                                     && ReferenceEquals(c.GetArguments()[3], failure)),
+            "the exception is logged");
+    }
+
+    [Test]
     public async Task Insert_DoesNotTouchAgentsMayWrite()
     {
         var result = await _controller.Insert(new pote.Config.Admin.Api.Model.Environment { Id = "e1", Name = "Dev", AgentsMayWrite = true }, CancellationToken.None);

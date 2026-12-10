@@ -149,7 +149,7 @@ public sealed class AffectedSetCalculator
             var storedOnly = !results.Any(p => p.Affected) && Differs(_current, _proposed);
 
             var candidateResults = candidates
-                .Select(c => new AffectedCandidate(c.Id, c.Before?.Name, c.After?.Name ?? c.Before!.Name, c.IsChanged, c.Encrypted))
+                .Select(c => new AffectedCandidate(c.Id, c.Before?.Name, c.After?.Name ?? c.Before!.Name, c.IsChanged, c.Encrypted, c.ReferencesChangedDirectly))
                 .ToList();
 
             // 10. Fingerprint.
@@ -165,6 +165,7 @@ public sealed class AffectedSetCalculator
             var names = new[] { _current?.Name, _proposed.Name }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var scanBefore = ReferenceScanner.Scan(before);
             var scanAfter = ReferenceScanner.Scan(after);
+            var direct = _current == null ? new HashSet<string>() : scanBefore.ReferencedBy(_current.Name);
 
             var ids = new HashSet<string>(StringComparer.Ordinal) { _proposed.Id };
             foreach (var name in names)
@@ -182,7 +183,7 @@ public sealed class AffectedSetCalculator
                     var encrypted = _mode == CalculatorMode.Agent
                                     && ((beforeHeader != null && AgentReadService.IsEncrypted(beforeHeader))
                                         || (afterHeader != null && AgentReadService.IsEncrypted(afterHeader)));
-                    return new Candidate(id, beforeHeader, afterHeader, id == _proposed.Id, encrypted);
+                    return new Candidate(id, beforeHeader, afterHeader, id == _proposed.Id, encrypted, direct.Contains(id));
                 })
                 .ToList();
         }
@@ -360,7 +361,7 @@ public sealed class AffectedSetCalculator
             sb.Append("changed\t").Append(J(_proposed.Id)).Append('\n');
             foreach (var c in candidates)
                 sb.Append("C\t").Append(J(c.HeaderId)).Append('\t').Append(J(c.NameBefore)).Append('\t').Append(J(c.NameAfter))
-                    .Append('\t').Append(Bit(c.Encrypted)).Append('\n');
+                    .Append('\t').Append(Bit(c.Encrypted)).Append(Bit(c.ReferencesChangedDirectly)).Append('\n');
             foreach (var p in pairs)
             {
                 sb.Append("P\t").Append(J(p.HeaderId)).Append('\t').Append(J(p.HeaderName)).Append('\t').Append(J(p.ApplicationId))
@@ -431,7 +432,7 @@ public sealed class AffectedSetCalculator
             a.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(b);
     }
 
-    private sealed record Candidate(string Id, ConfigurationHeader? Before, ConfigurationHeader? After, bool IsChanged, bool Encrypted);
+    private sealed record Candidate(string Id, ConfigurationHeader? Before, ConfigurationHeader? After, bool IsChanged, bool Encrypted, bool ReferencesChangedDirectly);
 
     private sealed class PairState
     {

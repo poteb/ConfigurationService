@@ -6,12 +6,13 @@ namespace pote.Config.Admin.Api.Changes;
 
 /// <summary>
 /// Builds the proposed header of a Revert: a whole header back to one of its history entries (spec: Revert, Encrypted
-/// headers → Writes; task 09 step 1). Pure: it changes nothing in the snapshot or the entry.
+/// headers → Writes). Pure: it changes nothing in the snapshot or the entry.
 /// <list type="bullet">
 /// <item>The header must be live and the entry must be one of its entries, else <see cref="ChangeRefusalCode.NotFound"/>.</item>
 /// <item>Agent mode: an encrypted current header or entry (header flag or a non-deleted section flag) and
 /// <c>EncryptAllJson</c> are refused. Human mode allows both.</item>
-/// <item>The restored name must not be the name of another live header (case-insensitive).</item>
+/// <item>A restored name that differs from the current name (case-insensitive) must not be the name of another live
+/// header.</item>
 /// </list>
 /// The proposal: the entry's name and its non-deleted sections (JSON, applications, environments, active flags) with
 /// the entry's section ids, then every section that is live now but not in the entry with <c>Deleted = true</c>. The
@@ -57,7 +58,9 @@ public sealed class RevertBuilder
                 refusals.Add(ChangeRefusal.EncryptAllJson());
         }
 
-        if (snapshot.Headers.Any(h => HeaderLookup.NameEquals(h.Name, state.Name) && !string.Equals(h.Id, current.Id, StringComparison.OrdinalIgnoreCase)))
+        // Only a restored name that differs from the current one is a rename and needs a free name (as the save checks).
+        if (!string.Equals(state.Name, current.Name, StringComparison.OrdinalIgnoreCase)
+            && snapshot.Headers.Any(h => HeaderLookup.NameEquals(h.Name, state.Name) && !string.Equals(h.Id, current.Id, StringComparison.OrdinalIgnoreCase)))
             refusals.Add(ChangeRefusal.NameTaken(state.Name));
 
         if (refusals.Count > 0)

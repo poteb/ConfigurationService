@@ -301,6 +301,18 @@ public class ProposalBuilderTests
     }
 
     [Test]
+    public void Update_NameSharedWithAnotherLiveHeader_NotRenamed_Allowed()
+    {
+        // Header names are not unique in existing data; only a create or a rename needs a free name.
+        var current = Header("h", "X", Section("s1"));
+        var other = Header("o", "x", Section("o1"));
+
+        Assert.IsFalse(Build(new ChangeInput(null, "h", null, 3, new[] { In(id: "s1") }), Snapshot(current, other)).IsRefused);
+        var sameName = Build(new ChangeInput(null, "h", " X ", 3, new[] { In(id: "s1") }), Snapshot(current, other));
+        Assert.IsFalse(sameName.IsRefused, string.Join(" | ", sameName.Refusals));
+    }
+
+    [Test]
     public void Rebuild_TargetDeletedSincePreview_Refused()
     {
         var ids = new ProposalIds("h", Array.Empty<string>(), T0);

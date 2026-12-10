@@ -58,7 +58,7 @@ public class WriteTools
         _agent.RequireScope(TokenScopes.ReadWrite);
 
         var input = new ChangeInput(name, id, newName, expectedVersion, ToSectionInputs(sections));
-        return _changes.Preview(Owner(), ProposalDraft.Change(input), CalculatorMode.Agent, changeNote, cancellationToken);
+        return _changes.Preview(Owner(), ProposalRequest.Change(input), CalculatorMode.Agent, changeNote, cancellationToken);
     }
 
     [McpServerTool(Name = "preview_revert", ReadOnly = true, Destructive = false, OpenWorld = false)]

@@ -36,7 +36,7 @@ public sealed record ProposalIds(string HeaderId, IReadOnlyList<string> NewSecti
 
 /// <summary>
 /// Validates a <see cref="ChangeInput"/> against a <see cref="ConfigurationSnapshot"/> and builds the proposed header
-/// (spec: Update semantics of preview_change, Encrypted headers → Writes; task 08 step 2). Every failed rule is a
+/// (spec: Update semantics of preview_change, Encrypted headers → Writes). Every failed rule is a
 /// <see cref="ChangeRefusal"/>; all of them are reported at once. Pure: it changes nothing in the snapshot.
 /// <list type="bullet">
 /// <item>Create: <c>newName</c>, no <c>expectedVersion</c>, no section ids. Update: <c>expectedVersion</c>; the target by
@@ -75,7 +75,7 @@ public sealed class ProposalBuilder
             refusals.Add(ChangeRefusal.Invalid("a create needs newName"));
         else if (!input.IsCreate && input.NewName != null && string.IsNullOrEmpty(newName))
             refusals.Add(ChangeRefusal.Invalid("newName must not be empty"));
-        else if (!string.IsNullOrEmpty(newName) && (input.IsCreate || current != null))
+        else if (!string.IsNullOrEmpty(newName) && (input.IsCreate || (current != null && !HeaderLookup.NameEquals(current.Name, newName))))
         {
             var exceptId = current?.Id ?? ids?.HeaderId;
             if (snapshot.Headers.Any(h => HeaderLookup.NameEquals(h.Name, newName) && !string.Equals(h.Id, exceptId, StringComparison.OrdinalIgnoreCase)))

@@ -43,7 +43,15 @@ public class PersonalAccessTokenAuthenticationHandler : AuthenticationHandler<Au
         if (tokenUser == null)
             return AuthenticateResult.Fail("Invalid or expired access token");
 
-        await _users.TouchTokenLastUsed(tokenUser.TokenId, now, Context.RequestAborted);
+        try
+        {
+            await _users.TouchTokenLastUsed(tokenUser.TokenId, now, Context.RequestAborted);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && Context.RequestAborted.IsCancellationRequested))
+        {
+            // Best effort: "last used" is informational, so a failed write must not fail the authentication.
+            Logger.LogWarning(ex, "Could not record the last use of access token {TokenId}", tokenUser.TokenId);
+        }
 
         var claims = new List<Claim>
         {

@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 namespace pote.Config.Admin.Api.Changes;
 
 /// <summary>
-/// The result of a preview (spec: Write tools → Preview result). JSON names (camelCase) are a contract: task 11's UI
+/// The result of a preview (spec: Write tools → Preview result). JSON names (camelCase) are a contract: the admin UI
 /// and the MCP tools read them. <see cref="ChangeId"/> and <see cref="ExpiresUtc"/> are present only when
 /// <see cref="CanApply"/>. <see cref="Refusals"/> and <see cref="AffectedEnvironments"/> are never cut;
 /// <see cref="Changes"/> is capped at <see cref="MaxChangesBytes"/> of serialized JSON.

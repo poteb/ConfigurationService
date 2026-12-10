@@ -21,6 +21,7 @@
 	import {
 		DEFAULT_EXPIRY_DAYS,
 		MAX_EXPIRY_DAYS,
+		README_CONNECT_AGENT_URL,
 		claudeMcpAddCommand,
 		formatUtc,
 		isExpired,
@@ -179,7 +180,15 @@
 			<h2 class="font-semibold">Connect an AI agent</h2>
 			<p>Create a token, then add the server to Claude Code with the token in the header:</p>
 			<pre class="overflow-x-auto rounded bg-muted p-2 font-mono text-xs"><code>{mcpCommand}</code></pre>
-			<p class="text-muted-foreground">See README: Connect an AI agent.</p>
+			<p class="text-muted-foreground">
+				See the README:
+				<a
+					href={README_CONNECT_AGENT_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="underline underline-offset-2 hover:text-foreground">Connect an AI agent</a
+				>.
+			</p>
 		</div>
 
 		<Tabs.Root bind:value={tab}>

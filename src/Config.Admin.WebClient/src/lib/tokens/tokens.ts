@@ -30,6 +30,10 @@ export function lastUsedLabel(lastUsedUtc: string | null | undefined): string {
 	return lastUsedUtc ? formatUtc(lastUsedUtc) : 'never';
 }
 
+/** The README section on connecting an AI agent (the repository's README on GitHub). */
+export const README_CONNECT_AGENT_URL =
+	'https://github.com/poteb/ConfigurationService#connect-an-ai-agent';
+
 /** The `claude mcp add` hint. Always a placeholder for the token, never the real value. */
 export function claudeMcpAddCommand(apiBaseUrl: string): string {
 	const base = apiBaseUrl.replace(/\/+$/, '');

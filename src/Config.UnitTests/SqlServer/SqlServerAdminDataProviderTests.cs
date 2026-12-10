@@ -760,6 +760,33 @@ public class SqlServerAdminDataProviderTests
     }
 
     [Test]
+    public async Task ConditionalUpdate_NameNotChanged_SharedWithOtherLiveHeader_IsAllowed()
+    {
+        // Legacy upserts do not check names, so existing data can hold two live headers with one name.
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg", Section("c1", "h1", "{\"v\":1}")), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "cfg"), CancellationToken.None);
+
+        var version = await _sut.InsertConfiguration(NewHeader("h1", "CFG", Section("c1", "h1", "{\"v\":2}")), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1 });
+
+        Assert.That(version, Is.EqualTo(2));
+        Assert.That(await StoredJson("c1"), Is.EqualTo("{\"v\":2}"));
+    }
+
+    [Test]
+    public async Task ConditionalUpdate_RenameAwayFromSharedName_ToTakenName_NameTaken()
+    {
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h2", "Cfg"), CancellationToken.None);
+        await _sut.InsertConfiguration(NewHeader("h3", "Other"), CancellationToken.None);
+
+        var ex = Assert.ThrowsAsync<ConfigurationSaveException>(() => _sut.InsertConfiguration(NewHeader("h1", "other"), CancellationToken.None,
+            new SaveOptions { Mode = SaveMode.ConditionalUpdate, ExpectedVersion = 1 }));
+
+        Assert.That(ex!.Kind, Is.EqualTo(ConfigurationSaveErrorKind.NameTaken));
+    }
+
+    [Test]
     public async Task ConditionalUpdate_SetsUpdateUtcToServerTime()
     {
         await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None);

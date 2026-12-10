@@ -11,7 +11,7 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **$refs** — Secret reference syntax `$refs:SecretName#` inside configuration JSON. Never resolved server-side; the literal string passes through to the client, where the middleware's `ISecretResolver` fetches the value from Config.Api's `/Secrets` endpoint on first use (lazy, cached per process).
 - **Base convention** — A property named `base`/`Base` inside an object: its resolved value replaces the parent object entirely.
 - **Soft delete** — Default deletion: the entity is flagged deleted but recoverable. Contrast **permanent delete**, an explicit opt-in.
-- **Proposed Change** — A create or update of a Configuration Header that has been previewed but not applied. Avoid: draft, pending edit.
+- **Proposed Change** — A create, update or revert of a Configuration Header that has been previewed but not applied. Avoid: draft, pending edit.
 - **Revert** — A forward change that sets a Header's content back to the content of one earlier history entry. History is never deleted or rewritten. Avoid: rollback, undo.
 - **Unhandled application / environment** — An application or environment not covered by any active section of a header. Shown on the editor as a coverage gap.
 - **Test** — Resolving one section's JSON through the parser for one Application × Environment combination. A section's test runs all combinations; a header's test runs all its sections.

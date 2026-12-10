@@ -273,7 +273,12 @@ public class AdminDataProvider : IAdminDataProvider
 
     private static async Task ConditionalUpdateHeader(DbConnection conn, DbTransaction transaction, ConfigurationHeader header, SaveOptions options, CancellationToken cancellationToken)
     {
-        await EnsureNameFree(conn, transaction, header.Name, header.Id, cancellationToken);
+        // Only a rename needs a free name: header names are not unique in existing data, so a plain update of a header
+        // that shares its name must still save. The stored name is read under the write lock.
+        var storedName = await conn.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT [Name] FROM [ConfigurationHeaders] WHERE [Id] = @Id", new { header.Id }, transaction, cancellationToken: cancellationToken));
+        if (storedName == null || !string.Equals(storedName, header.Name, StringComparison.OrdinalIgnoreCase))
+            await EnsureNameFree(conn, transaction, header.Name, header.Id, cancellationToken);
 
         var rows = await conn.ExecuteAsync(new CommandDefinition(
             "UPDATE [ConfigurationHeaders] SET [Name] = @Name, [UpdateUtc] = @UpdateUtc, [IsActive] = @IsActive, [IsJsonEncrypted] = @IsJsonEncrypted, " +

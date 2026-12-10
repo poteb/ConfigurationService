@@ -43,6 +43,22 @@ public sealed class AffectedSetResult
     /// <summary>No pair is affected, but the proposal differs from the current header ("stored change, no resolved output changes").</summary>
     public bool StoredOnly { get; }
 
+    /// <summary>
+    /// Agent mode: the names of the encrypted candidates, other than the changed header, that reference the changed
+    /// header's old name directly. They are not resolved, so a rename or a removed pair of the changed header could
+    /// break them unseen (spec: New-problem rule, referencing headers are never exempt).
+    /// </summary>
+    public IReadOnlyList<string> EncryptedReferencers =>
+        Candidates.Where(c => c.Encrypted && !c.IsChangedHeader && c.ReferencesChangedDirectly).Select(c => c.Name).ToList();
+
+    /// <summary>The change renames the changed header (ordinal ignore-case).</summary>
+    public bool RenamesChangedHeader =>
+        Candidates.Any(c => c.IsChangedHeader && c.NameBefore != null && !string.Equals(c.NameBefore, c.NameAfter, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The change removes a pair of the changed header (a pair that exists only before).</summary>
+    public bool RemovesChangedHeaderPair =>
+        Pairs.Any(p => string.Equals(p.HeaderId, ChangedHeaderId, StringComparison.Ordinal) && p.InBefore && !p.InAfter);
+
     /// <summary>A pair has a problem after the change that it did not have before (the change must be refused).</summary>
     public bool HasNewProblems => Pairs.Any(p => p.NewProblems.Count > 0);
 
@@ -53,8 +69,12 @@ public sealed class AffectedSetResult
     public DatabaseStamp Stamp { get; }
 }
 
-/// <summary>A candidate header. <see cref="NameBefore"/> is <c>null</c> for a create.</summary>
-public sealed record AffectedCandidate(string HeaderId, string? NameBefore, string NameAfter, bool IsChangedHeader, bool Encrypted)
+/// <summary>
+/// A candidate header. <see cref="NameBefore"/> is <c>null</c> for a create. <see cref="ReferencesChangedDirectly"/>:
+/// before the change, the header references the changed header's old name directly.
+/// </summary>
+public sealed record AffectedCandidate(string HeaderId, string? NameBefore, string NameAfter, bool IsChangedHeader, bool Encrypted,
+    bool ReferencesChangedDirectly)
 {
     /// <summary>The name to show: the name after the change.</summary>
     public string Name => NameAfter;

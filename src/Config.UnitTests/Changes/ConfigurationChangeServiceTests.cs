@@ -160,21 +160,21 @@ public class ConfigurationChangeServiceTests
     private static SectionInput In(string json, string? id = null, string[]? apps = null, string[]? envs = null) =>
         new(id, true, apps ?? new[] { "Billing" }, envs ?? new[] { "test" }, json);
 
-    private static ProposalDraft Update(string name, int version, params SectionInput[] sections) =>
-        ProposalDraft.Change(new ChangeInput(name, null, null, version, sections));
+    private static ProposalRequest Update(string name, int version, params SectionInput[] sections) =>
+        ProposalRequest.Change(new ChangeInput(name, null, null, version, sections));
 
-    private static ProposalDraft Create(string name, params SectionInput[] sections) =>
-        ProposalDraft.Change(new ChangeInput(null, null, name, null, sections));
+    private static ProposalRequest Create(string name, params SectionInput[] sections) =>
+        ProposalRequest.Change(new ChangeInput(null, null, name, null, sections));
 
     /// <summary>Database Timeout 30 → 60 (both apps, test).</summary>
-    private static ProposalDraft RaiseTimeout() => Update("Database", 1, In("""{"Timeout":60}""", D1, new[] { "Billing", "Shop" }));
+    private static ProposalRequest RaiseTimeout() => Update("Database", 1, In("""{"Timeout":60}""", D1, new[] { "Billing", "Shop" }));
 
-    private Task<PreviewResult> Preview(ProposalDraft draft, CalculatorMode mode = CalculatorMode.Agent, string? note = null, ChangeOwner? owner = null) =>
-        _sut.Preview(owner ?? Owner, draft, mode, note, Ct);
+    private Task<PreviewResult> Preview(ProposalRequest request, CalculatorMode mode = CalculatorMode.Agent, string? note = null, ChangeOwner? owner = null) =>
+        _sut.Preview(owner ?? Owner, request, mode, note, Ct);
 
-    private async Task<string> PreviewOk(ProposalDraft draft, CalculatorMode mode = CalculatorMode.Agent, string? note = null)
+    private async Task<string> PreviewOk(ProposalRequest request, CalculatorMode mode = CalculatorMode.Agent, string? note = null)
     {
-        var preview = await Preview(draft, mode, note);
+        var preview = await Preview(request, mode, note);
         Assert.IsTrue(preview.CanApply, string.Join(" | ", preview.Refusals));
         return preview.ChangeId!;
     }
@@ -338,10 +338,10 @@ public class ConfigurationChangeServiceTests
     public async Task Preview_EnvironmentLimit_Agent_RefusedPerEnvironment_Human_Allowed()
     {
         // Billing covers test and prod; prod does not allow agent writes.
-        var draft = Update("Billing", 1, In("""{"Db":"$ref:Database#","X":1}""", B1, envs: new[] { "test", "prod" }));
+        var request = Update("Billing", 1, In("""{"Db":"$ref:Database#","X":1}""", B1, envs: new[] { "test", "prod" }));
 
-        var agent = await Preview(draft);
-        var human = await Preview(draft, CalculatorMode.Human);
+        var agent = await Preview(request);
+        var human = await Preview(request, CalculatorMode.Human);
 
         AssertRefused(agent, ChangeRefusalCode.EnvironmentLimit, "environment 'prod' does not allow agent writes");
         Assert.AreEqual(1, agent.Refusals.Count);
@@ -353,10 +353,10 @@ public class ConfigurationChangeServiceTests
     [Test]
     public async Task Preview_NewProblem_Refused_PerConfigurationAndPair_BothModes()
     {
-        var draft = Update("Database", 1, In("""{"Timeout":30,"X":"$ref:Nope#"}""", D1, new[] { "Billing", "Shop" }));
+        var request = Update("Database", 1, In("""{"Timeout":30,"X":"$ref:Nope#"}""", D1, new[] { "Billing", "Shop" }));
 
-        var agent = await Preview(draft);
-        var human = await Preview(draft, CalculatorMode.Human);
+        var agent = await Preview(request);
+        var human = await Preview(request, CalculatorMode.Human);
 
         AssertRefused(agent, ChangeRefusalCode.NewProblem, "new problem in 'Database' for Billing × test, Shop × test: Reference could not be resolved, $ref:Nope#");
         AssertRefused(agent, ChangeRefusalCode.NewProblem, "new problem in 'Billing' for Billing × test: ");
@@ -378,10 +378,10 @@ public class ConfigurationChangeServiceTests
     public async Task Preview_Truncated_Agent_NoChangeId_Human_HasChangeId()
     {
         var big = "{\"Big\":\"" + new string('x', PreviewResult.MaxChangesBytes + 10) + "\"}";
-        var draft = Create("Big", In(big));
+        var request = Create("Big", In(big));
 
-        var agent = await Preview(draft);
-        var human = await Preview(draft, CalculatorMode.Human);
+        var agent = await Preview(request);
+        var human = await Preview(request, CalculatorMode.Human);
 
         AssertRefused(agent, ChangeRefusalCode.Truncated, "split the change or use the admin UI");
         Assert.IsTrue(agent.Truncated);
@@ -419,10 +419,63 @@ public class ConfigurationChangeServiceTests
     public async Task Preview_EncryptedTarget_Agent_Refused_Human_Allowed()
     {
         await Save(Header("e", "Enc", Section("e1", """{"P":"secret"}""", encrypted: true)));
-        var draft = Update("Enc", 1, In("""{"P":"other"}""", "e1"));
+        var request = Update("Enc", 1, In("""{"P":"other"}""", "e1"));
 
-        AssertRefused(await Preview(draft), ChangeRefusalCode.Encrypted, "'Enc' is encrypted");
-        Assert.IsTrue((await Preview(draft, CalculatorMode.Human)).CanApply);
+        AssertRefused(await Preview(request), ChangeRefusalCode.Encrypted, "'Enc' is encrypted");
+        Assert.IsTrue((await Preview(request, CalculatorMode.Human)).CanApply);
+    }
+
+    /// <summary>Leaf (Billing and Shop, test) ← Enc (encrypted, Billing, test). Leaf has no other referencing header.</summary>
+    private async Task SaveLeafReferencedByEncrypted()
+    {
+        await Save(Header("l", "Leaf", Section("l1", """{"A":1}""", new[] { App1, App2 }, new[] { Env1 })));
+        await Save(Header("e", "Enc", Section("e1", """{"L":"$ref:Leaf#"}""", encrypted: true)));
+    }
+
+    [Test]
+    public async Task Preview_Rename_EncryptedHeaderReferencesIt_Agent_Refused()
+    {
+        await SaveLeafReferencedByEncrypted();
+
+        var preview = await Preview(ProposalRequest.Change(new ChangeInput("Leaf", null, "Leaf2", 1,
+            new[] { In("""{"A":1}""", "l1", new[] { "Billing", "Shop" }) })));
+
+        AssertRefused(preview, ChangeRefusalCode.NewProblem,
+            "encrypted configuration 'Enc' references this configuration; a rename or a removed scope could break it, and agents cannot check encrypted content; use the admin UI");
+        Assert.IsFalse(preview.Refusals.Any(r => r.Contains("$ref")), "no content in the refusal");
+    }
+
+    [Test]
+    public async Task Preview_PairRemoved_EncryptedHeaderReferencesIt_Agent_Refused_Human_Allowed()
+    {
+        await SaveLeafReferencedByEncrypted();
+        var request = Update("Leaf", 1, In("""{"A":1}""", "l1", new[] { "Billing" }));
+
+        AssertRefused(await Preview(request), ChangeRefusalCode.NewProblem, "encrypted configuration 'Enc' references this configuration");
+        var human = await Preview(request, CalculatorMode.Human);
+        Assert.IsTrue(human.CanApply, string.Join(" | ", human.Refusals));
+    }
+
+    [Test]
+    public async Task Preview_ValueOnly_EncryptedHeaderReferencesIt_Agent_Allowed()
+    {
+        await SaveLeafReferencedByEncrypted();
+
+        var preview = await Preview(Update("Leaf", 1, In("""{"A":2}""", "l1", new[] { "Billing", "Shop" })));
+
+        Assert.IsTrue(preview.CanApply, string.Join(" | ", preview.Refusals));
+        Assert.IsTrue(preview.Changes.Any(c => c.Configuration == "Enc" && c.Encrypted));
+    }
+
+    [Test]
+    public async Task Preview_PairRemoved_OnlyAnUnrelatedHeaderIsEncrypted_Agent_Allowed()
+    {
+        await Save(Header("l", "Leaf", Section("l1", """{"A":1}""", new[] { App1, App2 }, new[] { Env1 })));
+        await Save(Header("e", "Enc", Section("e1", """{"P":"secret"}""", encrypted: true)));
+
+        var preview = await Preview(Update("Leaf", 1, In("""{"A":1}""", "l1", new[] { "Billing" })));
+
+        Assert.IsTrue(preview.CanApply, string.Join(" | ", preview.Refusals));
     }
 
     [Test]
@@ -651,7 +704,7 @@ public class ConfigurationChangeServiceTests
     [Test]
     public async Task Apply_Revert_WritesTheRevertAction()
     {
-        var preview = await _sut.Preview(Owner, new ProposalDraft(ProposedChangeKind.Revert, null, DatabaseId, 42, 1), CalculatorMode.Agent,
+        var preview = await _sut.Preview(Owner, new ProposalRequest(ProposedChangeKind.Revert, null, DatabaseId, 42, 1), CalculatorMode.Agent,
             "Revert to 42 (2026-01-01 00:00:00Z)", Ct);
         Assert.IsTrue(preview.CanApply, string.Join(" | ", preview.Refusals));
 

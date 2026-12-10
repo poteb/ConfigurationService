@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Threading;
@@ -109,7 +110,7 @@ public class PersonalAccessTokenAuthenticationHandlerTests
 
         await Authenticate("Bearer " + Value);
 
-        await _users.Received(1).GetTokenUser(Arg.Is<byte[]>(h => System.Linq.Enumerable.SequenceEqual(h, expected)), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _users.Received(1).GetTokenUser(Arg.Is<byte[]>(h => h.SequenceEqual(expected)), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -143,6 +144,27 @@ public class PersonalAccessTokenAuthenticationHandlerTests
         await Authenticate("Bearer " + Value);
 
         await _users.Received(1).TouchTokenLastUsed(tokenUser.TokenId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task TouchLastUsedFails_StillAuthenticates_LogsAWarningWithoutValueOrHash()
+    {
+        var tokenUser = ValidTokenUser();
+        _users.GetTokenUser(Arg.Any<byte[]>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(tokenUser);
+        _users.TouchTokenLastUsed(Arg.Any<Guid>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new TimeoutException("database timeout")));
+
+        var result = await Authenticate("Bearer " + Value);
+
+        Assert.IsTrue(result.Succeeded);
+        Assert.AreEqual("anna", result.Principal!.Identity!.Name);
+        Assert.AreEqual(1, _log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("database timeout")));
+        var hash = Convert.ToHexStringLower(TokenFormat.Hash(Value));
+        foreach (var message in _log.Messages)
+        {
+            StringAssert.DoesNotContain(Value, message);
+            StringAssert.DoesNotContain(hash[..16], message.ToLowerInvariant());
+        }
     }
 
     [Test]
@@ -187,14 +209,16 @@ public class PersonalAccessTokenAuthenticationHandlerTests
 
     private sealed class CapturingLogger : ILogger
     {
-        public List<string> Messages { get; } = new();
+        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public IEnumerable<string> Messages => Entries.Select(e => e.Message);
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            Messages.Add(formatter(state, exception) + " " + exception);
+            Entries.Add((logLevel, formatter(state, exception) + " " + exception));
         }
     }
 }

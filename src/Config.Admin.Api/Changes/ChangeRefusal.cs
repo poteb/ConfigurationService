@@ -3,7 +3,7 @@ using pote.Config.DbModel;
 
 namespace pote.Config.Admin.Api.Changes;
 
-/// <summary>Why a preview or an apply was refused (REST callers map it to a status code; task 09).</summary>
+/// <summary>Why a preview or an apply was refused (REST callers map it to a status code).</summary>
 public enum ChangeRefusalCode
 {
     /// <summary>

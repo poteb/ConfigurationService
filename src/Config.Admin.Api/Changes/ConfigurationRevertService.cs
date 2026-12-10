@@ -79,8 +79,8 @@ public sealed class ConfigurationRevertService : IConfigurationRevertService
         // again at apply).
         var entry = await _data.GetHeaderHistoryEntry(headerId, historyId, cancellationToken);
         var note = entry == null ? null : RevertBuilder.ChangeNote(entry);
-        var draft = new ProposalDraft(ProposedChangeKind.Revert, Input: null, HeaderId: headerId, HistoryId: historyId, ExpectedVersion: expectedVersion);
-        return await _changes.Preview(owner, draft, mode, note, cancellationToken);
+        var request = new ProposalRequest(ProposedChangeKind.Revert, Input: null, HeaderId: headerId, HistoryId: historyId, ExpectedVersion: expectedVersion);
+        return await _changes.Preview(owner, request, mode, note, cancellationToken);
     }
 
     public Task<ApplyResult> Apply(ChangeOwner owner, string changeId, ChangeActor actor, CancellationToken cancellationToken) =>
