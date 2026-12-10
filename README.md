@@ -510,13 +510,17 @@ Claude Desktop's local MCP configuration starts stdio servers, so it reaches `/m
         "mcp-remote",
         "https://<admin-api>/mcp",
         "--header",
-        "Authorization: Bearer cpat_…"
-      ]
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer cpat_…"
+      }
     }
   }
 }
 ```
 
+- Why the header value is in `env`: on Windows, Claude Desktop and `npx` do not keep an argument that contains spaces in one piece, so `"Authorization: Bearer cpat_…"` in `args` arrives split and the server answers 401. `mcp-remote` puts the value of `AUTH_HEADER` in place of `${AUTH_HEADER}` (its README, section "custom headers", documents this form). Write `Authorization:${AUTH_HEADER}` without a space after the colon. The form works on macOS and Linux too.
 - The token value sits in plain text in that file — keep the file private.
 - The connection runs from your machine, so the Admin API only needs to be reachable on your internal network.
 - Claude Desktop's built-in remote connectors are **not** supported: they connect from Anthropic's infrastructure and expect OAuth.
@@ -740,6 +744,11 @@ The build output can be hosted on any static file server. A `web.config` with th
 1. Run the new `CreateScripts` `20_PersonalAccessTokens.sql`–`23_AlterAuditLog_AddTokenName.sql` first. They are additive and safe to run twice; the running old binary keeps working against the new schema.
 2. Deploy the new Admin API and Admin Client with `Mcp:Enabled: false`. Admin UI saves now record the author and a version number.
 3. Turn MCP on where you want agents (`Mcp:Enabled: true`), and have an Admin turn on "Agents may write" only for the environments where agents may change things.
+
+**Roll back.** The old binary does not know Personal Access Tokens: a password reset or a user delete done while the old binary runs does not remove that user's tokens. So:
+
+1. Before you restore the old binary, set `Mcp:Enabled: false`, so that the new binary, when it is deployed again, does not accept the old tokens at once.
+2. When you turn MCP on again after a rollback, first delete all tokens (`DELETE FROM [PersonalAccessTokens]`), so no token outlives a reset or delete done during the rollback. Users then create new tokens.
 
 ### Docker Deployment (Optional)
 

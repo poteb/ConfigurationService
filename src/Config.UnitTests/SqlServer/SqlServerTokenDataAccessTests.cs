@@ -48,6 +48,19 @@ public class SqlServerTokenDataAccessTests
         ExpiresUtc = expiresUtc ?? DateTime.UtcNow.AddDays(30)
     };
 
+    /// <summary>The token's owner asks through a Session (created here when the owner exists and has none yet).</summary>
+    private async Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser)
+    {
+        var sessionToken = SessionOf(token.UserId);
+        var conn = await _factory.CreateOpenConnection();
+        if (await _sut.GetUserById(token.UserId, Ct) != null
+            && await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Sessions] WHERE [Token] = @sessionToken", new { sessionToken }) == 0)
+            await _sut.InsertSession(new Session { Token = sessionToken, UserId = token.UserId, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
+        return await _sut.InsertToken(token, maxPerUser, sessionToken, Ct);
+    }
+
+    private static string SessionOf(Guid userId) => $"session-{userId}";
+
     private async Task<int> CountRows(string table)
     {
         var conn = await _factory.CreateOpenConnection();
@@ -63,7 +76,7 @@ public class SqlServerTokenDataAccessTests
         var token = NewToken(user.Id, "laptop");
         token.Scope = TokenScopes.ReadWrite;
 
-        var result = await _sut.InsertToken(token, 10, Ct);
+        var result = await InsertToken(token, 10);
         var found = await _sut.GetTokenUser(token.TokenHash, DateTime.UtcNow, Ct);
 
         Assert.AreEqual(TokenInsertResult.Created, result);
@@ -81,7 +94,7 @@ public class SqlServerTokenDataAccessTests
     public async Task GetTokenUser_UnknownHash_ReturnsNull()
     {
         var user = await AddUser("anna");
-        await _sut.InsertToken(NewToken(user.Id, "laptop"), 10, Ct);
+        await InsertToken(NewToken(user.Id, "laptop"), 10);
 
         Assert.IsNull(await _sut.GetTokenUser(RandomNumberGenerator.GetBytes(32), DateTime.UtcNow, Ct));
     }
@@ -91,7 +104,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop", DateTime.UtcNow.AddMinutes(-1));
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
 
         Assert.IsNull(await _sut.GetTokenUser(token.TokenHash, DateTime.UtcNow, Ct));
     }
@@ -101,7 +114,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
         // Flag only (no token cleanup), so the join alone must reject the token.
         var conn = await _factory.CreateOpenConnection();
         await conn.ExecuteAsync("UPDATE [Users] SET [Deleted] = 1 WHERE [Id] = @id", new { id = user.Id });
@@ -127,7 +140,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna", deleted: true);
 
-        var result = await _sut.InsertToken(NewToken(user.Id, "laptop"), 10, Ct);
+        var result = await InsertToken(NewToken(user.Id, "laptop"), 10);
 
         Assert.AreEqual(TokenInsertResult.UserNotLive, result);
         Assert.AreEqual(0, await CountRows("PersonalAccessTokens"));
@@ -138,7 +151,7 @@ public class SqlServerTokenDataAccessTests
     {
         var guest = await AddUser("guest", UserRoles.Admin, isGuest: true);
 
-        var result = await _sut.InsertToken(NewToken(guest.Id, "laptop"), 10, Ct);
+        var result = await InsertToken(NewToken(guest.Id, "laptop"), 10);
 
         Assert.AreEqual(TokenInsertResult.UserNotLive, result);
         Assert.AreEqual(0, await CountRows("PersonalAccessTokens"));
@@ -147,7 +160,7 @@ public class SqlServerTokenDataAccessTests
     [Test]
     public async Task InsertToken_MissingUser_UserNotLive()
     {
-        var result = await _sut.InsertToken(NewToken(Guid.NewGuid(), "laptop"), 10, Ct);
+        var result = await InsertToken(NewToken(Guid.NewGuid(), "laptop"), 10);
 
         Assert.AreEqual(TokenInsertResult.UserNotLive, result);
     }
@@ -156,10 +169,10 @@ public class SqlServerTokenDataAccessTests
     public async Task InsertToken_AtLimit_LimitReached()
     {
         var user = await AddUser("anna");
-        await _sut.InsertToken(NewToken(user.Id, "one"), 2, Ct);
-        await _sut.InsertToken(NewToken(user.Id, "two"), 2, Ct);
+        await InsertToken(NewToken(user.Id, "one"), 2);
+        await InsertToken(NewToken(user.Id, "two"), 2);
 
-        var result = await _sut.InsertToken(NewToken(user.Id, "three"), 2, Ct);
+        var result = await InsertToken(NewToken(user.Id, "three"), 2);
 
         Assert.AreEqual(TokenInsertResult.LimitReached, result);
         Assert.AreEqual(2, await CountRows("PersonalAccessTokens"));
@@ -169,9 +182,9 @@ public class SqlServerTokenDataAccessTests
     public async Task InsertToken_ExpiredTokensCountTowardTheLimit()
     {
         var user = await AddUser("anna");
-        await _sut.InsertToken(NewToken(user.Id, "old", DateTime.UtcNow.AddDays(-1)), 1, Ct);
+        await InsertToken(NewToken(user.Id, "old", DateTime.UtcNow.AddDays(-1)), 1);
 
-        var result = await _sut.InsertToken(NewToken(user.Id, "new"), 1, Ct);
+        var result = await InsertToken(NewToken(user.Id, "new"), 1);
 
         Assert.AreEqual(TokenInsertResult.LimitReached, result);
     }
@@ -180,9 +193,9 @@ public class SqlServerTokenDataAccessTests
     public async Task InsertToken_DuplicateNameCaseInsensitive_NameTaken()
     {
         var user = await AddUser("anna");
-        await _sut.InsertToken(NewToken(user.Id, "Laptop"), 10, Ct);
+        await InsertToken(NewToken(user.Id, "Laptop"), 10);
 
-        var result = await _sut.InsertToken(NewToken(user.Id, "lAPTOP"), 10, Ct);
+        var result = await InsertToken(NewToken(user.Id, "lAPTOP"), 10);
 
         Assert.AreEqual(TokenInsertResult.NameTaken, result);
         Assert.AreEqual(1, await CountRows("PersonalAccessTokens"));
@@ -193,9 +206,9 @@ public class SqlServerTokenDataAccessTests
     {
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
-        await _sut.InsertToken(NewToken(anna.Id, "laptop"), 10, Ct);
+        await InsertToken(NewToken(anna.Id, "laptop"), 10);
 
-        var result = await _sut.InsertToken(NewToken(bob.Id, "laptop"), 10, Ct);
+        var result = await InsertToken(NewToken(bob.Id, "laptop"), 10);
 
         Assert.AreEqual(TokenInsertResult.Created, result);
     }
@@ -209,7 +222,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
         await _sut.TouchTokenLastUsed(token.Id, DateTime.UtcNow, Ct);
         var newHash = RandomNumberGenerator.GetBytes(32);
         var newExpiry = DateTime.UtcNow.AddDays(60);
@@ -232,7 +245,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop", DateTime.UtcNow.AddDays(-5));
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
         var newHash = RandomNumberGenerator.GetBytes(32);
 
         var ok = await _sut.RegenerateToken(token.Id, user.Id, newHash, DateTime.UtcNow.AddDays(30), Ct);
@@ -247,7 +260,7 @@ public class SqlServerTokenDataAccessTests
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
         var token = NewToken(anna.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
 
         var ok = await _sut.RegenerateToken(token.Id, bob.Id, RandomNumberGenerator.GetBytes(32), DateTime.UtcNow.AddDays(30), Ct);
 
@@ -260,7 +273,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
         var conn = await _factory.CreateOpenConnection();
         await conn.ExecuteAsync("UPDATE [Users] SET [Deleted] = 1 WHERE [Id] = @id", new { id = user.Id });
         var newHash = RandomNumberGenerator.GetBytes(32);
@@ -281,9 +294,9 @@ public class SqlServerTokenDataAccessTests
     {
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
-        await _sut.InsertToken(NewToken(anna.Id, "laptop"), 10, Ct);
-        await _sut.InsertToken(NewToken(anna.Id, "old", DateTime.UtcNow.AddDays(-1)), 10, Ct);
-        await _sut.InsertToken(NewToken(bob.Id, "desktop"), 10, Ct);
+        await InsertToken(NewToken(anna.Id, "laptop"), 10);
+        await InsertToken(NewToken(anna.Id, "old", DateTime.UtcNow.AddDays(-1)), 10);
+        await InsertToken(NewToken(bob.Id, "desktop"), 10);
 
         var tokens = await _sut.GetTokensForUser(anna.Id, Ct);
 
@@ -297,8 +310,8 @@ public class SqlServerTokenDataAccessTests
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
         var annaToken = NewToken(anna.Id, "laptop");
-        await _sut.InsertToken(annaToken, 10, Ct);
-        await _sut.InsertToken(NewToken(bob.Id, "desktop"), 10, Ct);
+        await InsertToken(annaToken, 10);
+        await InsertToken(NewToken(bob.Id, "desktop"), 10);
 
         var all = await _sut.GetAllTokens(Ct);
 
@@ -314,7 +327,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
 
         var found = await _sut.GetToken(token.Id, Ct);
 
@@ -328,7 +341,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
 
         Assert.IsTrue(await _sut.DeleteToken(token.Id, Ct));
         Assert.IsFalse(await _sut.DeleteToken(token.Id, Ct));
@@ -340,9 +353,9 @@ public class SqlServerTokenDataAccessTests
     {
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
-        await _sut.InsertToken(NewToken(anna.Id, "a1"), 10, Ct);
-        await _sut.InsertToken(NewToken(anna.Id, "a2"), 10, Ct);
-        await _sut.InsertToken(NewToken(bob.Id, "b1"), 10, Ct);
+        await InsertToken(NewToken(anna.Id, "a1"), 10);
+        await InsertToken(NewToken(anna.Id, "a2"), 10);
+        await InsertToken(NewToken(bob.Id, "b1"), 10);
 
         await _sut.DeleteTokensForUser(anna.Id, Ct);
 
@@ -359,7 +372,7 @@ public class SqlServerTokenDataAccessTests
     {
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
         var t0 = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc);
 
         await _sut.TouchTokenLastUsed(token.Id, t0, Ct);
@@ -386,7 +399,7 @@ public class SqlServerTokenDataAccessTests
         var atCutoff = NewToken(user.Id, "at-cutoff", cutoff);
         var live = NewToken(user.Id, "live", cutoff.AddDays(30));
         foreach (var token in new[] { old, justBefore, atCutoff, live })
-            await _sut.InsertToken(token, 10, Ct);
+            await InsertToken(token, 10);
 
         await _sut.CleanupExpiredTokens(cutoff, Ct);
 
@@ -403,7 +416,7 @@ public class SqlServerTokenDataAccessTests
         await AddUser("admin1", UserRoles.Admin);
         var user = await AddUser("anna");
         var token = NewToken(user.Id, "laptop");
-        await _sut.InsertToken(token, 10, Ct);
+        await InsertToken(token, 10);
 
         var deleted = await _sut.SoftDeleteUser(user.Id, Ct);
 
@@ -419,7 +432,7 @@ public class SqlServerTokenDataAccessTests
     public async Task SoftDeleteUser_LastAdmin_IsBlockedAndKeepsTokens()
     {
         var admin = await AddUser("admin1", UserRoles.Admin);
-        await _sut.InsertToken(NewToken(admin.Id, "laptop"), 10, Ct);
+        await InsertToken(NewToken(admin.Id, "laptop"), 10);
 
         var deleted = await _sut.SoftDeleteUser(admin.Id, Ct);
 
@@ -434,41 +447,84 @@ public class SqlServerTokenDataAccessTests
         var user = await AddUser("anna");
         await _sut.SoftDeleteUser(user.Id, Ct);
 
-        var result = await _sut.InsertToken(NewToken(user.Id, "laptop"), 10, Ct);
+        var result = await InsertToken(NewToken(user.Id, "laptop"), 10);
         await _sut.RestoreUser(user.Id, Ct);
 
         Assert.AreEqual(TokenInsertResult.UserNotLive, result);
         Assert.AreEqual(0, (await _sut.GetTokensForUser(user.Id, Ct)).Count);
     }
 
+    private async Task<int> SessionCount(Guid userId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        return await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Sessions] WHERE [UserId] = @userId", new { userId });
+    }
+
     [Test]
-    public async Task RevokeCredentialsForUser_DeletesSessionsAndTokens()
+    public async Task ResetPasswordAndRevokeCredentials_SetsHash_DeletesSessionsAndTokens_OfThatUserOnly()
     {
         var anna = await AddUser("anna");
         var bob = await AddUser("bob");
         await _sut.InsertSession(new Session { Token = "s1", UserId = anna.Id, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
         await _sut.InsertSession(new Session { Token = "s2", UserId = bob.Id, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
-        await _sut.InsertToken(NewToken(anna.Id, "laptop"), 10, Ct);
-        await _sut.InsertToken(NewToken(bob.Id, "desktop"), 10, Ct);
+        await InsertToken(NewToken(anna.Id, "laptop"), 10);
+        await InsertToken(NewToken(bob.Id, "desktop"), 10);
 
-        await _sut.RevokeCredentialsForUser(anna.Id, Ct);
+        var ok = await _sut.ResetPasswordAndRevokeCredentials(anna.Id, "new-hash", Ct);
 
-        Assert.AreEqual(1, await CountRows("Sessions"));
+        Assert.IsTrue(ok);
+        Assert.AreEqual("new-hash", (await _sut.GetUserById(anna.Id, Ct))!.PasswordHash);
+        Assert.AreEqual("x", (await _sut.GetUserById(bob.Id, Ct))!.PasswordHash);
+        Assert.AreEqual(0, await SessionCount(anna.Id));
+        Assert.AreEqual(2, await SessionCount(bob.Id));
         Assert.AreEqual(1, await CountRows("PersonalAccessTokens"));
         Assert.AreEqual(1, (await _sut.GetTokensForUser(bob.Id, Ct)).Count);
     }
 
     [Test]
-    public async Task RevokeCredentialsForUser_TokenDeleteFails_SessionDeleteIsRolledBack()
+    public async Task ResetPasswordAndRevokeCredentials_UnknownUser_False()
+    {
+        Assert.IsFalse(await _sut.ResetPasswordAndRevokeCredentials(Guid.NewGuid(), "new-hash", Ct));
+    }
+
+    [Test]
+    public async Task ResetPasswordAndRevokeCredentials_TokenDeleteFails_PasswordAndSessionsRolledBack()
     {
         var anna = await AddUser("anna");
         await _sut.InsertSession(new Session { Token = "s1", UserId = anna.Id, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
         var conn = await _factory.CreateOpenConnection();
         await conn.ExecuteAsync("DROP TABLE [PersonalAccessTokens]");
 
-        Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => _sut.RevokeCredentialsForUser(anna.Id, Ct));
+        Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => _sut.ResetPasswordAndRevokeCredentials(anna.Id, "new-hash", Ct));
 
+        Assert.AreEqual("x", (await _sut.GetUserById(anna.Id, Ct))!.PasswordHash);
         Assert.AreEqual(1, await CountRows("Sessions"));
+    }
+
+    [Test]
+    public async Task InsertToken_IssuingSessionRevokedByAReset_SessionNotFound_NoToken()
+    {
+        var anna = await AddUser("anna");
+        await _sut.InsertSession(new Session { Token = "s1", UserId = anna.Id, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
+        await _sut.ResetPasswordAndRevokeCredentials(anna.Id, "new-hash", Ct);
+
+        var result = await _sut.InsertToken(NewToken(anna.Id, "laptop"), 10, "s1", Ct);
+
+        Assert.AreEqual(TokenInsertResult.SessionNotFound, result);
+        Assert.AreEqual(0, await CountRows("PersonalAccessTokens"));
+    }
+
+    [Test]
+    public async Task InsertToken_SessionOfAnotherUser_SessionNotFound()
+    {
+        var anna = await AddUser("anna");
+        var bob = await AddUser("bob");
+        await _sut.InsertSession(new Session { Token = "bob-session", UserId = bob.Id, ExpiresUtc = DateTime.UtcNow.AddHours(1) }, Ct);
+
+        var result = await _sut.InsertToken(NewToken(anna.Id, "laptop"), 10, "bob-session", Ct);
+
+        Assert.AreEqual(TokenInsertResult.SessionNotFound, result);
+        Assert.AreEqual(0, await CountRows("PersonalAccessTokens"));
     }
 
     #endregion

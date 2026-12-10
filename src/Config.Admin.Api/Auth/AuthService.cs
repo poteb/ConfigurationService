@@ -120,10 +120,11 @@ public class AuthService
             return null;
 
         var newHash = _hasher.HashPassword(user, password);
-        await _users.UpdatePasswordHash(user.Id, newHash, null, cancellationToken);
         // A reset is typically used after compromise: every prior session and every Personal
-        // Access Token dies (an attacker could have created one), in one transaction.
-        await _users.RevokeCredentialsForUser(user.Id, cancellationToken);
+        // Access Token dies (an attacker could have created one), in the same transaction as the
+        // password change, so a failure cannot leave old credentials valid after the new password.
+        if (!await _users.ResetPasswordAndRevokeCredentials(user.Id, newHash, cancellationToken))
+            return null;
         await _users.UpdateLastLogin(user.Id, DateTime.UtcNow, cancellationToken);
         var result = await CreateSession(user, cancellationToken);
         if (result != null) result.Redemption = "reset";

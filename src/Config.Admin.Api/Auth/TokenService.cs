@@ -12,7 +12,9 @@ public enum TokenResultStatus
     NameTaken,
     LimitReached,
     /// <summary>No such token, or the caller may not act on it.</summary>
-    NotFound
+    NotFound,
+    /// <summary>The Session that asked no longer exists (for example a password reset revoked it).</summary>
+    Unauthorized
 }
 
 /// <summary>
@@ -57,7 +59,8 @@ public class TokenService
         _logger = logger;
     }
 
-    public async Task<TokenResult> Create(Guid userId, string username, string? name, string? scope, int? expiresInDays, string callerIp, CancellationToken cancellationToken)
+    /// <param name="sessionToken">The Session that asks; the token is inserted only while it still exists.</param>
+    public async Task<TokenResult> Create(Guid userId, string username, string sessionToken, string? name, string? scope, int? expiresInDays, string callerIp, CancellationToken cancellationToken)
     {
         var nameError = TokenNameRules.Validate(name, out var trimmedName);
         if (nameError != null)
@@ -82,7 +85,7 @@ public class TokenService
             ExpiresUtc = now.AddDays(days)
         };
 
-        switch (await _users.InsertToken(token, MaxTokensPerUser, cancellationToken))
+        switch (await _users.InsertToken(token, MaxTokensPerUser, sessionToken, cancellationToken))
         {
             case TokenInsertResult.Created:
                 break;
@@ -90,6 +93,8 @@ public class TokenService
                 return TokenResult.Failed(TokenResultStatus.NameTaken, "You already have a token with that name.");
             case TokenInsertResult.LimitReached:
                 return TokenResult.Failed(TokenResultStatus.LimitReached, $"You can have at most {MaxTokensPerUser} tokens. Revoke one first.");
+            case TokenInsertResult.SessionNotFound:
+                return TokenResult.Failed(TokenResultStatus.Unauthorized, "Your session has ended. Log in again.");
             default:
                 return TokenResult.Failed(TokenResultStatus.Invalid, "Your user is not active.");
         }

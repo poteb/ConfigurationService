@@ -158,9 +158,11 @@ public class AgentReadService
         var scan = ReferenceScanner.Scan(headers.Where(h => !IsEncrypted(h)));
         var nameById = headers.ToDictionary(h => h.Id, h => h.Name);
 
+        // Inbound references by the selected header's name, so a readable header that references an encrypted target is
+        // listed too. An encrypted header's own references stay empty: it is not in the scan.
         return new ReferencesDto(
-            SortedNames(scan.ReferencedByHeader(header.Id).Select(i => nameById[i])),
-            SortedNames(scan.TransitiveReferencedByHeader(header.Id).Select(i => nameById[i])),
+            SortedNames(scan.ReferencedBy(header.Name).Select(i => nameById[i])),
+            SortedNames(scan.TransitiveReferencedBy(header.Name).Select(i => nameById[i])),
             SortedNames(scan.References(header.Id).Select(n => HeaderLookup.Named(headers, n).FirstOrDefault()?.Name ?? n)));
     }
 

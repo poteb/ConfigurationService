@@ -14,12 +14,11 @@ namespace pote.Config.Admin.Api.Mcp;
 /// Header names match ordinal-ignore-case, as the SQL resolution query does. The result only picks
 /// candidates; it is never returned for encrypted sections.
 /// <para>
-/// Known limit: <see cref="CollectNames"/> reads names as written, so a computed reference name is not seen
-/// (<c>"$ref:($ref:X#name)#"</c> records only <c>X</c>, not the header that <c>X#name</c> names). A header that reaches
-/// the changed header only through a computed name is then not a candidate, and its own diffs and new problems are not
-/// shown. The environment limit still holds: such a header resolves the changed header for the same pair, so its output
-/// can change for a pair only when the changed header's own output changes for that pair, and a changed pair of the
-/// changed header is always counted itself.
+/// Computed names: <see cref="CollectNames"/> reads names as written, so it cannot tell which header a computed
+/// reference name names (<c>"$ref:($ref:X#name)#"</c>: the target is the value of <c>X#name</c>). Such a reference
+/// records <c>X</c> (written as is) and marks its header in <see cref="ReferenceScan.UnresolvedReferenceHeaderIds"/>;
+/// the computed name itself is not recorded. The affected-set computation makes every such header a candidate in
+/// every preview (conservative), so its diffs and new problems are always seen.
 /// </para>
 /// </summary>
 public static class ReferenceScanner
@@ -33,6 +32,7 @@ public static class ReferenceScanner
         var references = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unresolved = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var header in headers.Where(h => !h.Deleted))
         {
@@ -56,12 +56,12 @@ public static class ReferenceScanner
                 if (root is not JContainer container)
                     continue;
                 foreach (var property in container.Descendants().OfType<JProperty>())
-                    if (property.Value.Type == JTokenType.String)
-                        CollectNames(property.Value.Value<string>() ?? "", found);
+                    if (property.Value.Type == JTokenType.String && !CollectNames(property.Value.Value<string>() ?? "", found))
+                        unresolved.Add(header.Id);
             }
         }
 
-        return new ReferenceScan(references, names, errors);
+        return new ReferenceScan(references, names, errors, unresolved);
     }
 
     /// <summary>
@@ -69,22 +69,39 @@ public static class ReferenceScanner
     /// and looks again), then one whole-value match on what is left. Over-approximates where the parser would
     /// stop early (an unresolved reference), which is safe for picking candidates.
     /// </summary>
-    private static void CollectNames(string value, HashSet<string> found)
+    /// <returns>
+    /// <c>false</c> when a reference name cannot be determined by the scan: it holds the marker of a replaced
+    /// parentheses reference (its text comes from another reference's value) or itself contains <c>$ref:</c>. That
+    /// name is not recorded.
+    /// </returns>
+    private static bool CollectNames(string value, HashSet<string> found)
     {
+        var determined = true;
         var rest = value;
         while (true)
         {
             var match = RefPatternParentheses.Match(rest);
             if (!match.Success)
                 break;
-            found.Add(match.Groups["ref"].Value);
+            determined &= Add(match.Groups["ref"].Value, found);
             // A neutral marker keeps the surrounding text apart, as the resolved value would.
-            rest = rest.Replace(match.Value, "\u0000");
+            rest = rest.Replace(match.Value, Marker);
         }
 
         var quotes = RefPatternQuotes.Match(rest);
         if (quotes.Success)
-            found.Add(quotes.Groups["ref"].Value);
+            determined &= Add(quotes.Groups["ref"].Value, found);
+        return determined;
+    }
+
+    private const string Marker = "\u0000";
+
+    private static bool Add(string name, HashSet<string> found)
+    {
+        if (name.Contains(Marker, StringComparison.Ordinal) || name.Contains("$ref:", StringComparison.Ordinal))
+            return false;
+        found.Add(name);
+        return true;
     }
 }
 
@@ -98,11 +115,13 @@ public sealed class ReferenceScan
     private readonly Dictionary<string, HashSet<string>> _referencedBy = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<string>> _idsByName = new(StringComparer.OrdinalIgnoreCase);
 
-    internal ReferenceScan(Dictionary<string, HashSet<string>> references, Dictionary<string, string> names, Dictionary<string, string> errors)
+    internal ReferenceScan(Dictionary<string, HashSet<string>> references, Dictionary<string, string> names, Dictionary<string, string> errors,
+        HashSet<string> unresolvedReferenceHeaderIds)
     {
         _references = references;
         _names = names;
         Errors = errors;
+        UnresolvedReferenceHeaderIds = unresolvedReferenceHeaderIds;
 
         foreach (var (headerId, referenced) in references)
             foreach (var name in referenced)
@@ -114,7 +133,13 @@ public sealed class ReferenceScan
     /// <summary>Header id → why (part of) it could not be scanned (a section that is not valid JSON).</summary>
     public IReadOnlyDictionary<string, string> Errors { get; }
 
-    /// <summary>The names the header references (as first written; dangling names included).</summary>
+    /// <summary>
+    /// Ids of the headers with a reference whose target name the scan cannot determine (a computed name, e.g.
+    /// <c>"$ref:($ref:X#name)#"</c>). Such a header can reference any header.
+    /// </summary>
+    public IReadOnlySet<string> UnresolvedReferenceHeaderIds { get; }
+
+    /// <summary>The names the header references (as first written; dangling names included; computed names left out).</summary>
     public IReadOnlySet<string> References(string headerId) =>
         _references.TryGetValue(headerId, out var set) ? set : Empty;
 

@@ -23,6 +23,7 @@ public class TokenServiceTests
     private static readonly Guid UserId = Guid.NewGuid();
     private const string Ip = "10.0.0.1";
     private static readonly CancellationToken Ct = CancellationToken.None;
+    private const string Session = "session-token";
 
     [SetUp]
     public void SetUp()
@@ -32,7 +33,7 @@ public class TokenServiceTests
         _events = new TokenEvents(Substitute.For<ILogger<TokenEvents>>());
         _invalidated = new List<Guid>();
         _events.TokenInvalidated += id => _invalidated.Add(id);
-        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.Created);
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.Created);
         _sut = new TokenService(_users, _audit, _events, Substitute.For<ILogger<TokenService>>());
     }
 
@@ -50,7 +51,7 @@ public class TokenServiceTests
     [Test]
     public async Task Create_Valid_StoresOnlyTheHashAndReturnsTheValue()
     {
-        var result = await _sut.Create(UserId, "anna", "  laptop  ", TokenScopes.ReadWrite, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "  laptop  ", TokenScopes.ReadWrite, null, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Ok, result.Status);
         StringAssert.StartsWith("cpat_", result.Value);
@@ -63,14 +64,14 @@ public class TokenServiceTests
         Assert.AreEqual("laptop", result.Name);
         Assert.AreEqual(TokenScopes.ReadWrite, result.Scope);
         Assert.AreEqual(stored.ExpiresUtc, result.ExpiresUtc);
-        await _users.Received(1).InsertToken(Arg.Any<PersonalAccessToken>(), TokenService.MaxTokensPerUser, Arg.Any<CancellationToken>());
+        await _users.Received(1).InsertToken(Arg.Any<PersonalAccessToken>(), TokenService.MaxTokensPerUser, Session, Arg.Any<CancellationToken>());
         Assert.AreEqual(10, TokenService.MaxTokensPerUser);
     }
 
     [Test]
     public async Task Create_NoExpiry_Defaults30Days()
     {
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, null, Ip, Ct);
 
         Assert.That(result.ExpiresUtc, Is.EqualTo(DateTime.UtcNow.AddDays(30)).Within(TimeSpan.FromMinutes(1)));
     }
@@ -79,7 +80,7 @@ public class TokenServiceTests
     [TestCase(90)]
     public async Task Create_ExpiryAtTheEdges_Ok(int days)
     {
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, days, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, days, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Ok, result.Status);
         Assert.That(result.ExpiresUtc, Is.EqualTo(DateTime.UtcNow.AddDays(days)).Within(TimeSpan.FromMinutes(1)));
@@ -90,21 +91,21 @@ public class TokenServiceTests
     [TestCase(91)]
     public async Task Create_ExpiryOutOfRange_Invalid(int days)
     {
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, days, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, days, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Invalid, result.Status);
         Assert.IsNotNull(result.Error);
-        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [TestCase("")]
     [TestCase("my token")]
     public async Task Create_InvalidName_Invalid(string name)
     {
-        var result = await _sut.Create(UserId, "anna", name, TokenScopes.Read, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, name, TokenScopes.Read, null, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Invalid, result.Status);
-        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [TestCase("")]
@@ -113,20 +114,21 @@ public class TokenServiceTests
     [TestCase(null)]
     public async Task Create_InvalidScope_Invalid(string? scope)
     {
-        var result = await _sut.Create(UserId, "anna", "laptop", scope, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", scope, null, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Invalid, result.Status);
-        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [TestCase(TokenInsertResult.NameTaken, TokenResultStatus.NameTaken)]
     [TestCase(TokenInsertResult.LimitReached, TokenResultStatus.LimitReached)]
     [TestCase(TokenInsertResult.UserNotLive, TokenResultStatus.Invalid)]
+    [TestCase(TokenInsertResult.SessionNotFound, TokenResultStatus.Unauthorized)]
     public async Task Create_InsertRejected_MapsStatus_NoValueNoAudit(TokenInsertResult insert, TokenResultStatus expected)
     {
-        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(insert);
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(insert);
 
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, null, Ip, Ct);
 
         Assert.AreEqual(expected, result.Status);
         Assert.IsNull(result.Value);
@@ -137,7 +139,7 @@ public class TokenServiceTests
     [Test]
     public async Task Create_AuditsTokenCreated_WithoutTheValue()
     {
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.ReadWrite, 7, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.ReadWrite, 7, Ip, Ct);
 
         await _audit.Received(1).AuditLogToken(result.Id.ToString(), Ip, "anna", "TokenCreated",
             Arg.Is<string>(c => c.Contains("laptop") && c.Contains(TokenScopes.ReadWrite) && !c.Contains(result.Value!) && !c.Contains("cpat_")));
@@ -146,7 +148,7 @@ public class TokenServiceTests
     [Test]
     public async Task Create_RunsCleanupOfTokensExpiredMoreThan30DaysAgo()
     {
-        await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, null, Ip, Ct);
+        await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, null, Ip, Ct);
 
         await _users.Received(1).CleanupExpiredTokens(
             Arg.Is<DateTime>(d => Math.Abs((d - DateTime.UtcNow.AddDays(-30)).TotalMinutes) < 1), Arg.Any<CancellationToken>());
@@ -157,7 +159,7 @@ public class TokenServiceTests
     {
         _users.CleanupExpiredTokens(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("db")));
 
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, null, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Ok, result.Status);
     }
@@ -167,7 +169,7 @@ public class TokenServiceTests
     {
         _audit.AuditLogToken(default!, default!, default, default!, default!).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("audit")));
 
-        var result = await _sut.Create(UserId, "anna", "laptop", TokenScopes.Read, null, Ip, Ct);
+        var result = await _sut.Create(UserId, "anna", Session, "laptop", TokenScopes.Read, null, Ip, Ct);
 
         Assert.AreEqual(TokenResultStatus.Ok, result.Status);
         Assert.IsNotNull(result.Value);

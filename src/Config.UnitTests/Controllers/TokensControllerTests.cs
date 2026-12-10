@@ -28,13 +28,14 @@ public class TokensControllerTests
     private TokensController _controller = null!;
     private readonly Guid _userId = Guid.NewGuid();
     private static readonly CancellationToken Ct = CancellationToken.None;
+    private const string SessionToken = "session-token";
 
     [SetUp]
     public void SetUp()
     {
         _users = Substitute.For<IUserDataAccess>();
         _audit = Substitute.For<IAuditLogHandler>();
-        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.Created);
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.Created);
         var service = new TokenService(_users, _audit, new TokenEvents(Substitute.For<ILogger<TokenEvents>>()), Substitute.For<ILogger<TokenService>>());
         _controller = new TokensController(Substitute.For<ILogger<TokensController>>(), service);
         _controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -48,7 +49,8 @@ public class TokensControllerTests
         {
             new Claim(ClaimTypes.Name, username),
             new Claim(ClaimTypes.Role, role),
-            new Claim(AuthPolicies.UserIdClaim, _userId.ToString())
+            new Claim(AuthPolicies.UserIdClaim, _userId.ToString()),
+            new Claim(AuthPolicies.SessionTokenClaim, SessionToken)
         }, "test", ClaimTypes.Name, ClaimTypes.Role);
         _controller.HttpContext.User = new ClaimsPrincipal(identity);
     }
@@ -123,7 +125,7 @@ public class TokensControllerTests
         Assert.AreEqual(TokenScopes.ReadWrite, body.Scope);
         Assert.AreNotEqual(Guid.Empty, body.Id);
         Assert.AreEqual("no-store", _controller.Response.Headers.CacheControl.ToString());
-        await _users.Received(1).InsertToken(Arg.Is<PersonalAccessToken>(t => t.UserId == _userId), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _users.Received(1).InsertToken(Arg.Is<PersonalAccessToken>(t => t.UserId == _userId), Arg.Any<int>(), SessionToken, Arg.Any<CancellationToken>());
         await _audit.Received(1).AuditLogToken(body.Id.ToString(), "10.1.2.3", "anna", "TokenCreated", Arg.Is<string>(c => !c.Contains(body.Token)));
     }
 
@@ -138,7 +140,7 @@ public class TokensControllerTests
     [Test]
     public async Task Create_NameTaken_Returns409()
     {
-        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.NameTaken);
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.NameTaken);
 
         var result = await _controller.Create(new CreateTokenRequest { Name = "laptop", Scope = TokenScopes.Read }, Ct);
 
@@ -148,11 +150,21 @@ public class TokensControllerTests
     [Test]
     public async Task Create_LimitReached_Returns400()
     {
-        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.LimitReached);
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.LimitReached);
 
         var result = await _controller.Create(new CreateTokenRequest { Name = "laptop", Scope = TokenScopes.Read }, Ct);
 
         Assert.IsInstanceOf<BadRequestObjectResult>(result.Result);
+    }
+
+    [Test]
+    public async Task Create_IssuingSessionGone_Returns401()
+    {
+        _users.InsertToken(Arg.Any<PersonalAccessToken>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TokenInsertResult.SessionNotFound);
+
+        var result = await _controller.Create(new CreateTokenRequest { Name = "laptop", Scope = TokenScopes.Read }, Ct);
+
+        Assert.IsInstanceOf<UnauthorizedResult>(result.Result);
     }
 
     // ---------- POST regenerate ----------

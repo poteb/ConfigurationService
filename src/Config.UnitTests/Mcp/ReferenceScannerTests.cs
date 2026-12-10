@@ -70,6 +70,28 @@ public class ReferenceScannerTests
     }
 
     [Test]
+    public void ComputedName_HeaderMarkedUnresolved_WrittenNameKept_ComputedNameNotRecorded()
+    {
+        var scan = Scan(
+            Header("a", "A", """{"X":"$ref:($ref:Names#target)#"}"""),
+            Header("b", "B", """{"Y":"prefix($ref:Names#target)suffix","Z":"$ref:C#"}"""),
+            Header("c", "C", """{"V":"$ref:x($ref:Names#target)#Path"}"""));
+
+        CollectionAssert.AreEquivalent(new[] { "a", "c" }, scan.UnresolvedReferenceHeaderIds);
+        CollectionAssert.AreEquivalent(new[] { "Names" }, scan.References("a"));
+        CollectionAssert.AreEquivalent(new[] { "Names", "C" }, scan.References("b"));
+        CollectionAssert.AreEquivalent(new[] { "Names" }, scan.References("c"));
+    }
+
+    [Test]
+    public void PlainReferences_NoUnresolvedHeaders()
+    {
+        var scan = Scan(Header("a", "A", """{"X":"($ref:P#x) $ref:Q#y","Y":"$ref:B#"}"""));
+
+        CollectionAssert.IsEmpty(scan.UnresolvedReferenceHeaderIds);
+    }
+
+    [Test]
     public void StringsInArrays_AreNotReferences_ButObjectsInArraysAre()
     {
         var scan = Scan(Header("a", "A", """{"List":["$ref:B#",{"Inner":"$ref:C#"}]}"""));

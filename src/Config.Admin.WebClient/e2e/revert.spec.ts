@@ -91,6 +91,64 @@ test('revert shows the preview diff and applies it', async ({ page }) => {
 	await expect.poll(() => fixtures.revisionsRequests).toBeGreaterThan(revisionsBefore);
 });
 
+test('after a revert the editor stays locked until the reverted version has loaded, also when the dialog is dismissed', async ({
+	page
+}) => {
+	// Hold the editor's reload of the header (the GET after the apply) until released.
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/localhost:34246/Configurations/cfg-database', async (route) => {
+		if (route.request().method() === 'GET' && fixtures.revertApplyRequests.length > 0) await gate;
+		await route.fallback();
+	});
+	await openHistory(page);
+	const fields = page.getByTestId('editor-fields');
+	const sections = page.getByTestId('editor-sections');
+	await expect(fields).not.toHaveAttribute('inert');
+
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect.poll(() => fixtures.revertApplyRequests.length).toBe(1);
+
+	// The dialog stays open and busy while the editor reloads; the stale form cannot be edited.
+	await expect(dialog.getByRole('button', { name: 'Reloading…' })).toBeDisabled();
+	await expect(dialog.getByText('Reverted. Reloading the configuration…')).toBeVisible();
+	await expect(fields).toHaveAttribute('inert');
+	await expect(sections).toHaveAttribute('inert');
+	await expect(page.getByTestId('revert-reloading')).toBeVisible();
+
+	// Dismissing the dialog does not unlock the editor.
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(fields).toHaveAttribute('inert');
+	await expect(sections).toHaveAttribute('inert');
+
+	release();
+	await expect(fields).not.toHaveAttribute('inert');
+	await expect(sections).not.toHaveAttribute('inert');
+	await expect(page.getByTestId('revert-reloading')).toHaveCount(0);
+	await expect(page.getByLabel('Name', { exact: true })).toBeEditable();
+});
+
+test('after a revert the dialog closes once the editor has reloaded', async ({ page }) => {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/localhost:34246/Configurations/cfg-database', async (route) => {
+		if (route.request().method() === 'GET' && fixtures.revertApplyRequests.length > 0) await gate;
+		await route.fallback();
+	});
+	await openHistory(page);
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect(dialog.getByRole('button', { name: 'Reloading…' })).toBeVisible();
+
+	release();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByTestId('editor-fields')).not.toHaveAttribute('inert');
+});
+
 test('a version conflict on apply shows the reload message', async ({ page }) => {
 	fixtures.revertApply = {
 		status: 409,

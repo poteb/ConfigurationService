@@ -219,9 +219,10 @@ public sealed class ConfigurationChangeService
                 actor.CallerIp, actor.Username, actor.TokenName, action, change.ChangeNote ?? string.Empty)
         };
 
+        int version;
         try
         {
-            await _data.InsertConfiguration(proposed, cancellationToken, options);
+            version = await _data.InsertConfiguration(proposed, cancellationToken, options);
         }
         catch (ConfigurationSaveException ex)
         {
@@ -231,9 +232,9 @@ public sealed class ConfigurationChangeService
         // 6. The dependency graph is cached by the admin UI.
         _cache.Remove(DependencyGraphService.CacheName);
 
-        // 7. Read after the save.
-        var saved = await _data.GetConfiguration(proposed.Id, cancellationToken, includeHistory: false);
-        return ApplyResult.Success(new AppliedChange(saved.Id, saved.Name, saved.Version, saved.UpdateUtc));
+        // 7. The result is what this save wrote (no read after the lock: a later writer must not show up here). The
+        // conditional save set UpdateUtc to the server time it stored.
+        return ApplyResult.Success(new AppliedChange(proposed.Id, proposed.Name, version, proposed.UpdateUtc));
     }
 
     /// <summary>

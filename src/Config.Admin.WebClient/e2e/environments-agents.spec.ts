@@ -55,6 +55,26 @@ test('cancelling the confirm leaves the flag off', async ({ page }) => {
 	expect(fixtures.agentsMayWriteRequests).toEqual([]);
 });
 
+test('a row with an unsaved rename cannot toggle the flag until it is saved or discarded', async ({ page }) => {
+	await seedSession(page, { role: 'Admin' });
+	await page.goto('/environments');
+	const control = page.getByTestId('agents-may-write-control-env-1');
+	const row = page.getByRole('row').filter({ has: control });
+	await expect(control.getByRole('checkbox')).toBeEnabled();
+
+	await row.getByRole('textbox').fill('Renamed');
+
+	await expect(control.getByRole('checkbox')).toBeDisabled();
+	await expect(control).toHaveAttribute('title', 'Save or discard your changes first');
+	// The other, unchanged row can still toggle.
+	await expect(page.getByTestId('agents-may-write-control-env-2').getByRole('checkbox')).toBeEnabled();
+
+	await row.getByRole('textbox').fill('Test');
+	await expect(control.getByRole('checkbox')).toBeEnabled();
+	await expect(control).not.toHaveAttribute('title', /.+/);
+	expect(fixtures.agentsMayWriteRequests).toEqual([]);
+});
+
 test('a User sees the flag but no control', async ({ page }) => {
 	await seedSession(page, { role: 'User' });
 	await page.goto('/environments');

@@ -41,7 +41,7 @@ public class SessionAuthenticationHandler : AuthenticationHandler<Authentication
             new(ClaimTypes.Name, sessionUser.Username),
             new(ClaimTypes.Role, sessionUser.Role),
             new(AuthPolicies.UserIdClaim, sessionUser.UserId.ToString()),
-            new("sessionToken", token)
+            new(AuthPolicies.SessionTokenClaim, token)
         };
         if (sessionUser.IsGuest)
             claims.Add(new Claim(AuthPolicies.GuestClaim, "true"));

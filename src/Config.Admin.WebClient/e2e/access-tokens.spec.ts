@@ -130,6 +130,53 @@ test('regenerate shows a new value', async ({ page }) => {
 	await expect(page.getByRole('row', { name: /old-box/ }).getByText('Expired')).toHaveCount(0);
 });
 
+test('overlapping create and regenerate: each value is shown in turn, none is replaced', async ({
+	page
+}) => {
+	// Hold the create response until released.
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/localhost:34246/api/tokens', async (route) => {
+		if (route.request().method() === 'POST') await gate;
+		await route.fallback();
+	});
+	await seedSession(page);
+	await page.goto('/access-tokens');
+
+	// A create is pending; its dialog is dismissed.
+	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByLabel('Name').fill('desktop');
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('heading', { name: 'Create access token' })).toBeHidden();
+
+	// A regenerate answers first.
+	await page
+		.getByRole('row', { name: /laptop/ })
+		.getByRole('button', { name: 'Regenerate' })
+		.click();
+	await page.getByRole('button', { name: 'Regenerate', exact: true }).last().click();
+	const value = page.getByLabel('Token value');
+	await expect(value).toHaveValue('cpat_regenerated_1');
+
+	// The create answers while the first value is shown: it waits in the queue.
+	release();
+	await expect(page.getByTestId('token-value-queue')).toHaveText(/One more token value/);
+	await expect(page.getByRole('cell', { name: 'desktop' })).toBeVisible();
+	await expect(value).toHaveValue('cpat_regenerated_1');
+
+	await page.getByRole('button', { name: 'Close' }).first().click();
+	await expect(page.getByRole('heading', { name: 'Token "desktop" created' })).toBeVisible();
+	await expect(value).toHaveValue('cpat_created_2');
+	await expect(page.getByTestId('token-value-queue')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Close' }).first().click();
+	await expect(page.getByLabel('Token value')).toHaveCount(0);
+	const html = await page.content();
+	expect(html).not.toContain('cpat_regenerated_1');
+	expect(html).not.toContain('cpat_created_2');
+});
+
 test('revoke removes the row after confirmation', async ({ page }) => {
 	await seedSession(page);
 	await page.goto('/access-tokens');

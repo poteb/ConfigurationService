@@ -27,6 +27,7 @@ public class TokensController : ControllerBase
 
     private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(AuthPolicies.UserIdClaim)!);
     private string CurrentUsername => User.Identity!.Name!;
+    private string CurrentSessionToken => User.FindFirstValue(AuthPolicies.SessionTokenClaim) ?? string.Empty;
     private string CallerIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
     /// <summary>The caller's own tokens, expired ones included.</summary>
@@ -67,7 +68,7 @@ public class TokensController : ControllerBase
         Response.Headers.CacheControl = "no-store";
         try
         {
-            var result = await _tokens.Create(CurrentUserId, CurrentUsername, request.Name, request.Scope, request.ExpiresInDays, CallerIp, cancellationToken);
+            var result = await _tokens.Create(CurrentUserId, CurrentUsername, CurrentSessionToken, request.Name, request.Scope, request.ExpiresInDays, CallerIp, cancellationToken);
             return result.Status switch
             {
                 TokenResultStatus.Ok => Ok(new CreateTokenResponse
@@ -79,6 +80,7 @@ public class TokensController : ControllerBase
                     Token = result.Value!
                 }),
                 TokenResultStatus.NameTaken => Conflict(new { errors = new[] { result.Error } }),
+                TokenResultStatus.Unauthorized => Unauthorized(),
                 _ => BadRequest(new { errors = new[] { result.Error } })
             };
         }

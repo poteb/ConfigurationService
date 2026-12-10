@@ -10,9 +10,12 @@ namespace pote.Config.Admin.Api.Changes;
 /// gives the "after" state. <see cref="GetConfiguration"/> uses the selection rule of the SQL resolution query
 /// (<c>DataProvider.GetConfiguration</c>): header not deleted (the header <c>IsActive</c> flag is not filtered), name
 /// ordinal-ignore-case, section not deleted and active, its application <b>and</b> environment lists contain the
-/// pair; newest header <c>CreatedUtc</c> first (a save gives every section its header's <c>CreatedUtc</c>). When more
-/// than one section shares the top <c>CreatedUtc</c> the SQL query picks one arbitrarily: the tie is reported through
-/// the callback and the first by section id (ordinal) is returned, so the result is deterministic.
+/// pair; newest <b>section</b> <c>CreatedUtc</c> first, as the SQL query orders (<c>c.CreatedUtc DESC</c>). A save gives
+/// every section its header's <c>CreatedUtc</c>, but legacy data can hold sections with other times, so the section
+/// time decides. The proposed header models the save: its sections get the header's <c>CreatedUtc</c>, so the "after"
+/// state is what SQL will see once it is saved. When more than one section shares the top <c>CreatedUtc</c> the SQL
+/// query picks one arbitrarily: the tie is reported through the callback and the first by section id (ordinal) is
+/// returned, so the result is deterministic.
 /// <para>
 /// The snapshot holds section JSON already decrypted, so the JSON is returned as it is and the parser must never
 /// decrypt it. <see cref="CalculatorMode.Agent"/> keeps <c>IsJsonEncrypted</c> as the "encrypted content" marker
@@ -29,7 +32,8 @@ public sealed class SnapshotDataProvider : IDataProvider
 
     /// <param name="replacement">
     /// The proposed header: replaces the snapshot header with the same id, or is added when there is none (a
-    /// create). Its deleted sections are ignored. <c>null</c>: the snapshot as it is.
+    /// create). Its deleted sections are ignored; its live sections are copied with the header's <c>CreatedUtc</c>, as
+    /// the save writes them. <c>null</c>: the snapshot as it is.
     /// </param>
     /// <param name="onTie">Called with the asked name when more than one section shares the top <c>CreatedUtc</c>.</param>
     public SnapshotDataProvider(ConfigurationSnapshot snapshot, ConfigurationHeader? replacement, CalculatorMode mode, Action<string>? onTie = null)
@@ -42,6 +46,7 @@ public sealed class SnapshotDataProvider : IDataProvider
         {
             var index = _headers.FindIndex(h => string.Equals(h.Id, replacement.Id, StringComparison.OrdinalIgnoreCase));
             var live = ConfigurationSnapshot.LiveCopy(replacement);
+            live.Configurations = live.Configurations.Select(section => AsSaved(section, live.CreatedUtc)).ToList();
             if (index >= 0)
                 _headers[index] = live;
             else
@@ -69,8 +74,8 @@ public sealed class SnapshotDataProvider : IDataProvider
         if (matches.Count == 0)
             return Task.FromResult(new Configuration { Id = string.Empty });
 
-        var newest = matches.Max(m => m.Header.CreatedUtc);
-        var top = matches.Where(m => m.Header.CreatedUtc == newest)
+        var newest = matches.Max(m => m.Section.CreatedUtc);
+        var top = matches.Where(m => m.Section.CreatedUtc == newest)
             .OrderBy(m => m.Section.Id, StringComparer.Ordinal)
             .ToList();
         if (top.Count > 1)
@@ -82,7 +87,7 @@ public sealed class SnapshotDataProvider : IDataProvider
             Id = chosen.Id,
             HeaderId = chosenHeader.Id,
             Json = chosen.Json,
-            CreatedUtc = chosenHeader.CreatedUtc,
+            CreatedUtc = chosen.CreatedUtc,
             IsActive = chosen.IsActive,
             Deleted = false,
             Applications = chosen.Applications.ToList(),
@@ -110,6 +115,20 @@ public sealed class SnapshotDataProvider : IDataProvider
 
     public Task<string> GetSecretValue(string name, string applicationId, string environmentId, CancellationToken cancellationToken) =>
         throw new NotSupportedException("A configuration snapshot has no secrets.");
+
+    /// <summary>A copy of the section with the time the save gives it (the header's <c>CreatedUtc</c>); the original is not changed.</summary>
+    private static Configuration AsSaved(Configuration section, DateTime headerCreatedUtc) => new()
+    {
+        HeaderId = section.HeaderId,
+        Id = section.Id,
+        Json = section.Json,
+        CreatedUtc = headerCreatedUtc,
+        IsActive = section.IsActive,
+        Applications = section.Applications,
+        Environments = section.Environments,
+        Deleted = section.Deleted,
+        IsJsonEncrypted = section.IsJsonEncrypted
+    };
 
     private static bool IdOrName(string id, string name, string idOrName) =>
         string.Equals(id, idOrName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, idOrName, StringComparison.OrdinalIgnoreCase);

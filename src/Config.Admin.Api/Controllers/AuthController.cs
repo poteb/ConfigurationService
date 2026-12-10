@@ -94,7 +94,7 @@ public class AuthController : ControllerBase
     [Authorize]
     public async Task<ActionResult> Logout(CancellationToken cancellationToken)
     {
-        var token = User.FindFirstValue("sessionToken");
+        var token = User.FindFirstValue(AuthPolicies.SessionTokenClaim);
         if (!string.IsNullOrEmpty(token))
             await _users.DeleteSession(token, cancellationToken);
         return Ok();
@@ -105,7 +105,7 @@ public class AuthController : ControllerBase
     public async Task<ActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(User.FindFirstValue(AuthPolicies.UserIdClaim)!);
-        var keepToken = User.FindFirstValue("sessionToken") ?? string.Empty;
+        var keepToken = User.FindFirstValue(AuthPolicies.SessionTokenClaim) ?? string.Empty;
         var passwordError = PasswordPolicy.Validate(request.NewPassword);
         if (passwordError != null)
             return BadRequest(new { errors = new[] { passwordError } });

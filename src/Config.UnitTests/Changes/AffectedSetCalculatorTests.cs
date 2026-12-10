@@ -33,7 +33,7 @@ public class AffectedSetCalculatorTests
     private static ConfigurationHeader Header(string id, string name, params Configuration[] sections) => new()
     {
         Id = id, Name = name, CreatedUtc = T0, IsActive = true, Version = 1,
-        Configurations = sections.Select(s => { s.HeaderId = id; return s; }).ToList()
+        Configurations = sections.Select(s => { s.HeaderId = id; s.CreatedUtc = T0; return s; }).ToList()
     };
 
     private static Configuration Section(string id, string json, string[]? envs = null, bool active = true, bool encrypted = false, bool deleted = false) => new()
@@ -159,6 +159,37 @@ public class AffectedSetCalculatorTests
         Assert.IsTrue(result.HasNewProblems);
         CollectionAssert.IsEmpty(Pair(result, "d", "env1", "Database").NewProblems);
         CollectionAssert.IsEmpty(Pair(result, "d", "env1", "Db2").NewProblems);
+    }
+
+    [Test]
+    public async Task Rename_ThatBreaksAComputedReference_IsANewProblem()
+    {
+        // Billing names its target through Names#Target: the scan cannot tell it references Database.
+        var db = Header("d", "Database", Section("d1", """{"T":1}""", Env1));
+        var names = Header("n", "Names", Section("n1", """{"Target":"Database"}""", Env1));
+        var billing = Header("b", "Billing", Section("b1", """{"Db":"$ref:($ref:Names#Target)#"}""", Env1));
+        var unrelated = Header("u", "Unrelated", Section("u1", """{"X":1}""", Env1));
+
+        var result = await Run(Snapshot(db, names, billing, unrelated), db, Proposal(db, "Db2", Section("d1", """{"T":1}""", Env1)));
+
+        CollectionAssert.AreEqual(new[] { "b", "d" }, result.Candidates.Select(c => c.HeaderId));
+        var pair = Pair(result, "b", "env1");
+        Assert.IsTrue(pair.Affected);
+        CollectionAssert.AreEqual(new[] { "Reference could not be resolved, $ref:Database#" }, pair.NewProblems);
+        Assert.IsTrue(result.HasNewProblems);
+    }
+
+    [Test]
+    public async Task ComputedReference_HeaderAndItsReferencers_AreCandidatesInEveryPreview()
+    {
+        var x = Header("x", "X", Section("x1", """{"a":1}""", Env1));
+        var computed = Header("c", "Computed", Section("c1", """{"V":"$ref:($ref:Names#Target)#"}""", Env1));
+        var top = Header("t", "Top", Section("t1", """{"C":"$ref:Computed#"}""", Env1));
+
+        var result = await Run(Snapshot(x, computed, top), x, Proposal(x, null, Section("x1", """{"a":2}""", Env1)));
+
+        CollectionAssert.AreEqual(new[] { "c", "t", "x" }, result.Candidates.Select(c => c.HeaderId));
+        Assert.IsFalse(Pair(result, "c", "env1").Affected);
     }
 
     [Test]

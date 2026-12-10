@@ -386,6 +386,25 @@ public class SqlServerAdminDataProviderTests
         Assert.AreEqual("V1", page2[0].Header.Name);
     }
 
+    [TestCase(int.MaxValue, 50)]
+    [TestCase(int.MaxValue, int.MaxValue)]
+    [TestCase(67108865, 64)] // (page - 1) * pageSize = 2^32 wraps to 0 in 32 bits
+    public async Task GetHeaderHistory_HugePage_NoOverflow_EmptyPage(int page, int pageSize)
+    {
+        for (var i = 1; i <= 3; i++)
+        {
+            await _sut.InsertConfiguration(new ConfigurationHeader
+            {
+                Id = "h1", Name = $"V{i}", CreatedUtc = DateTime.UtcNow, UpdateUtc = DateTime.UtcNow,
+                Configurations = new List<Configuration> { new() { Id = "c1", HeaderId = "h1", Json = $"{{\"v\":{i}}}" } }
+            }, CancellationToken.None);
+        }
+
+        Assert.IsEmpty(await _sut.GetHeaderHistory("h1", page, pageSize, CancellationToken.None));
+        Assert.IsEmpty(await _sut.GetConfigurationHistory("h1", "c1", page, pageSize, CancellationToken.None));
+        Assert.AreEqual(2, (await _sut.GetHeaderHistory("h1", 1, 50, CancellationToken.None)).Count);
+    }
+
     [Test]
     public async Task GetHeaderHistory_PageBeyondData_ReturnsEmptyList()
     {
@@ -627,6 +646,23 @@ public class SqlServerAdminDataProviderTests
 
         Assert.That(new[] { v1, v2, v3 }, Is.EqualTo(new[] { 1, 2, 3 }));
         Assert.That(await VersionOf("h1"), Is.EqualTo(3));
+    }
+
+    [Test]
+    public async Task Upsert_SetsUpdateUtcToServerTime_KeepsCreatedUtc()
+    {
+        var created = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var header = NewHeader("h1", "Cfg", Section("c1", "h1"));
+        header.CreatedUtc = created;
+        header.UpdateUtc = new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc); // a stale time from the client
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        await _sut.InsertConfiguration(header, CancellationToken.None);
+        var stored = await _sut.GetConfiguration("h1", CancellationToken.None, includeHistory: false);
+
+        Assert.That(header.UpdateUtc, Is.GreaterThanOrEqualTo(before).And.LessThanOrEqualTo(DateTime.UtcNow.AddSeconds(1)));
+        Assert.That(stored.UpdateUtc, Is.EqualTo(header.UpdateUtc).Within(TimeSpan.FromMilliseconds(1)));
+        Assert.That(stored.CreatedUtc, Is.EqualTo(created));
     }
 
     [Test]
@@ -1204,6 +1240,51 @@ public class SqlServerAdminDataProviderTests
         Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretEnvironments] WHERE [EnvironmentId] = 'e1'"));
     }
 
+    /// <summary>h1 (live) and h3 (deleted) have a section in the scope, h2 (live) has one in another scope only.</summary>
+    private async Task SeedHeadersWithScopedSections(string junctionTable, string scopeColumn, string scopeId, string otherScopeId)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [Version]) VALUES ('h1', 'A', datetime('now'), datetime('now'), 0, 3)");
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [Version]) VALUES ('h2', 'B', datetime('now'), datetime('now'), 0, 5)");
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name], [CreatedUtc], [UpdateUtc], [Deleted], [Version]) VALUES ('h3', 'C', datetime('now'), datetime('now'), 1, 7)");
+        foreach (var (section, header, scope) in new[] { ("c1", "h1", scopeId), ("c1b", "h1", scopeId), ("c2", "h2", otherScopeId), ("c3", "h3", scopeId) })
+        {
+            await conn.ExecuteAsync("INSERT INTO [Configurations] ([Id], [HeaderId], [Json], [CreatedUtc]) VALUES (@section, @header, '{}', datetime('now'))", new { section, header });
+            await conn.ExecuteAsync($"INSERT INTO [{junctionTable}] ([ConfigurationId], [{scopeColumn}]) VALUES (@section, @scope)", new { section, scope });
+        }
+    }
+
+    [Test]
+    public async Task DeleteEnvironment_AdvancesVersionOfLiveHeadersWithASectionInIt_StampDiffersAfterRecreate()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('e1', 'Dev', 1)");
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e2', 'Prod')");
+        await SeedHeadersWithScopedSections("ConfigurationEnvironments", "EnvironmentId", "e1", "e2");
+        var before = await _sut.ReadStamp(CancellationToken.None);
+
+        await _sut.DeleteEnvironment("e1", CancellationToken.None);
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('e1', 'Dev', 1)");
+
+        Assert.AreEqual(4, await VersionOf("h1"), "once per header, not per section");
+        Assert.AreEqual(5, await VersionOf("h2"));
+        Assert.AreEqual(7, await VersionOf("h3"));
+        Assert.That(await _sut.ReadStamp(CancellationToken.None), Is.Not.EqualTo(before));
+    }
+
+    [Test]
+    public async Task DeleteEnvironment_Failure_VersionsUnchanged()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        await SeedHeadersWithScopedSections("ConfigurationEnvironments", "EnvironmentId", "e1", "e2");
+        await conn.ExecuteAsync("CREATE TRIGGER [FailEnvironmentDelete] BEFORE DELETE ON [Environments] BEGIN SELECT RAISE(ABORT, 'delete refused'); END");
+
+        Assert.CatchAsync(() => _sut.DeleteEnvironment("e1", CancellationToken.None));
+
+        Assert.AreEqual(3, await VersionOf("h1"));
+    }
+
     #endregion
 
     #region SetAgentsMayWrite
@@ -1354,6 +1435,37 @@ public class SqlServerAdminDataProviderTests
         Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Applications] WHERE [Id] = 'a1'"));
         Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationApplications] WHERE [ApplicationId] = 'a1'"));
         Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [SecretApplications] WHERE [ApplicationId] = 'a1'"));
+    }
+
+    [Test]
+    public async Task DeleteApplication_AdvancesVersionOfLiveHeadersWithASectionInIt_StampDiffersAfterRecreate()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a1', 'MyApp')");
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a2', 'Other')");
+        await SeedHeadersWithScopedSections("ConfigurationApplications", "ApplicationId", "a1", "a2");
+        var before = await _sut.ReadStamp(CancellationToken.None);
+
+        await _sut.DeleteApplication("a1", CancellationToken.None);
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a1', 'MyApp')");
+
+        Assert.AreEqual(4, await VersionOf("h1"));
+        Assert.AreEqual(5, await VersionOf("h2"));
+        Assert.AreEqual(7, await VersionOf("h3"));
+        Assert.That(await _sut.ReadStamp(CancellationToken.None), Is.Not.EqualTo(before));
+    }
+
+    [Test]
+    public async Task DeleteApplication_Failure_VersionsUnchanged()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Applications] ([Id], [Name]) VALUES ('a1', 'MyApp')");
+        await SeedHeadersWithScopedSections("ConfigurationApplications", "ApplicationId", "a1", "a2");
+        await conn.ExecuteAsync("CREATE TRIGGER [FailApplicationDelete] BEFORE DELETE ON [Applications] BEGIN SELECT RAISE(ABORT, 'delete refused'); END");
+
+        Assert.CatchAsync(() => _sut.DeleteApplication("a1", CancellationToken.None));
+
+        Assert.AreEqual(3, await VersionOf("h1"));
     }
 
     #endregion

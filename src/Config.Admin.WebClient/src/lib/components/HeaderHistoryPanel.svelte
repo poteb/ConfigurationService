@@ -69,9 +69,9 @@
 		seenSavedCount = count;
 	});
 
+	// The editor reload starts at once (it locks the editor) and both reloads run together.
 	async function reverted() {
-		await load(1);
-		await onReverted();
+		await Promise.all([load(1), onReverted()]);
 	}
 </script>
 
@@ -173,4 +173,4 @@
 	{/if}
 </section>
 
-<RevertDialog bind:this={dialog} {headerId} onApplied={() => void reverted()} />
+<RevertDialog bind:this={dialog} {headerId} onApplied={reverted} />

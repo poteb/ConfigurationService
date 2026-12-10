@@ -14,7 +14,8 @@ namespace pote.Config.Admin.Api.Changes;
 /// database and no MCP types, and resolves with the real parser over a <see cref="SnapshotDataProvider"/> per state.
 /// <list type="number">
 /// <item>Candidates: the changed header plus every live header that references its old or new name, directly or
-/// transitively (reference scan of the before and the after state, united).</item>
+/// transitively (reference scan of the before and the after state, united), plus every header with a computed reference
+/// name (<see cref="ReferenceScan.UnresolvedReferenceHeaderIds"/>) and the headers that reference it.</item>
 /// <item>Pairs per candidate, keyed by (header id, header name in that state, application id, environment id): every pair
 /// with an active section before or after. A rename turns every old-name pair into "only before" and every new-name
 /// pair into "only after".</item>
@@ -173,6 +174,15 @@ public sealed class AffectedSetCalculator
                 ids.UnionWith(scanBefore.TransitiveReferencedBy(name));
                 ids.UnionWith(scanAfter.TransitiveReferencedBy(name));
             }
+
+            // Conservative: a header with a computed reference name can reference any header, so it (and every header
+            // that references it) is a candidate in every preview.
+            foreach (var scan in new[] { scanBefore, scanAfter })
+                foreach (var id in scan.UnresolvedReferenceHeaderIds)
+                {
+                    ids.Add(id);
+                    ids.UnionWith(scan.TransitiveReferencedByHeader(id));
+                }
 
             return ids
                 .OrderBy(id => id, StringComparer.Ordinal)

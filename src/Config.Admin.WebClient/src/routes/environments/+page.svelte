@@ -19,6 +19,9 @@
 	// unsaved changes: an Admin toggle is saved at once through its own endpoint.
 	let agentsMayWrite = $state<Record<string, boolean>>({});
 	let pending = $state<Record<string, boolean>>({});
+	// The saved name per environment id: a row whose name differs has unsaved changes, and the
+	// toggle (which names the row in its confirm) waits until they are saved or discarded.
+	let savedNames = $state<Record<string, string>>({});
 
 	let confirmOpen = $state(false);
 	let confirmTarget = $state<{ id: string; name: string } | null>(null);
@@ -30,6 +33,7 @@
 		agentsMayWrite = Object.fromEntries(
 			environments.map((e) => [e.id ?? '', e.agentsMayWrite === true])
 		);
+		savedNames = Object.fromEntries(environments.map((e) => [e.id ?? '', e.name ?? '']));
 		return {
 			ok: true as const,
 			value: environments.map((e) => ({
@@ -75,13 +79,20 @@
 	{#snippet extraCell(row)}
 		{@const saved = row.id in agentsMayWrite}
 		{@const on = agentsMayWrite[row.id] === true}
+		{@const unsaved = saved && savedNames[row.id] !== row.name}
 		<div class="flex items-center gap-2" data-testid={`agents-may-write-${row.name}`}>
 			{#if admin}
-				<Checkbox
-					aria-label={`Agents may write: ${row.name}`}
-					disabled={!saved || row.isDeleted || pending[row.id] === true}
-					bind:checked={() => on, (v: boolean) => requestToggle(row, v === true)}
-				/>
+				<span
+					class="inline-flex"
+					title={unsaved ? 'Save or discard your changes first' : undefined}
+					data-testid={`agents-may-write-control-${row.id}`}
+				>
+					<Checkbox
+						aria-label={`Agents may write: ${row.name}`}
+						disabled={!saved || unsaved || row.isDeleted || pending[row.id] === true}
+						bind:checked={() => on, (v: boolean) => requestToggle(row, v === true)}
+					/>
+				</span>
 			{/if}
 			<Badge variant={on ? 'default' : 'outline'}>{on ? 'Yes' : 'No'}</Badge>
 		</div>

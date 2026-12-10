@@ -28,6 +28,8 @@ public static class AuthPolicies
 
     public const string GuestClaim = "guest";
     public const string UserIdClaim = "userId";
+    /// <summary>The Session token of a Session-authenticated request. Never logged or returned.</summary>
+    public const string SessionTokenClaim = "sessionToken";
 
     public const string TokenIdClaim = "tokenId";
     public const string TokenNameClaim = "tokenName";

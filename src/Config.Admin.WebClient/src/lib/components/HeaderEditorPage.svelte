@@ -48,6 +48,9 @@
 	let duplicateOpen = $state(false);
 	let reorderOpen = $state(false);
 	let leaveOpen = $state(false);
+	// After a revert the editor reloads the reverted version; until then the form is stale and
+	// locked, so no edit can be made to it (and lost by the reload).
+	let revertReloading = $state(false);
 	let leaveTarget: URL | null = null;
 	let bypassGuard = false;
 
@@ -134,6 +137,15 @@
 	}
 
 	const loading = load();
+
+	async function reloadAfterRevert() {
+		revertReloading = true;
+		try {
+			await load();
+		} finally {
+			revertReloading = false;
+		}
+	}
 
 	function applyEncryptionCascade(checked: boolean) {
 		if (!descriptor.capabilities.encryption) return;
@@ -334,12 +346,18 @@
 		</div>
 	{/snippet}
 
-	<div class="flex flex-col gap-4">
+	<div class="flex flex-col gap-4" aria-busy={revertReloading}>
 		<h1 class="text-xl font-semibold">
 			{isNew ? `New ${descriptor.labels.singular.toLowerCase()}` : header.name}
 		</h1>
 
-		<div class="grid gap-4 md:grid-cols-2">
+		{#if revertReloading}
+			<p role="status" class="text-sm text-muted-foreground" data-testid="revert-reloading">
+				Reloading the reverted version…
+			</p>
+		{/if}
+
+		<div class="grid gap-4 md:grid-cols-2" inert={revertReloading} data-testid="editor-fields">
 			<div class="flex flex-col gap-3">
 				<div class="flex flex-col gap-1">
 					<Label for="header-name">Name</Label>
@@ -376,7 +394,7 @@
 		</div>
 
 		{#if descriptor.kind === 'configuration' && !isNew}
-			<HeaderHistoryPanel headerId={header.id} dirty={isDirty} {savedCount} onReverted={load} />
+			<HeaderHistoryPanel headerId={header.id} dirty={isDirty} {savedCount} onReverted={reloadAfterRevert} />
 		{/if}
 
 		{#if saveError}
@@ -385,31 +403,33 @@
 			</div>
 		{/if}
 
-		{@render toolbar()}
+		<div class="flex flex-col gap-4" inert={revertReloading} data-testid="editor-sections">
+			{@render toolbar()}
 
-		<Accordion.Root type="multiple" bind:value={expandedSections}>
-			{#each header.sections as section (section.id)}
-				<SectionPanel
-					{section}
-					{descriptor}
-					{allApplications}
-					{allEnvironments}
-					encryptionForced={descriptor.capabilities.encryption &&
-						(header.isJsonEncrypted || encryptAllJson)}
-					onDuplicate={() => duplicateSection(section)}
-					onUndo={() => undoSection(section)}
-					onRefClick={descriptor.capabilities.jsonEditor ? onRefClick : undefined}
-					getNameSuggestions={descriptor.capabilities.jsonEditor ? getNameSuggestions : undefined}
-					getPathSuggestions={descriptor.capabilities.jsonEditor ? getPathSuggestions : undefined}
-					getSecretNameSuggestions={descriptor.capabilities.jsonEditor
-						? getSecretNameSuggestions
-						: undefined}
-					{extraPanels}
-				/>
-			{/each}
-		</Accordion.Root>
+			<Accordion.Root type="multiple" bind:value={expandedSections}>
+				{#each header.sections as section (section.id)}
+					<SectionPanel
+						{section}
+						{descriptor}
+						{allApplications}
+						{allEnvironments}
+						encryptionForced={descriptor.capabilities.encryption &&
+							(header.isJsonEncrypted || encryptAllJson)}
+						onDuplicate={() => duplicateSection(section)}
+						onUndo={() => undoSection(section)}
+						onRefClick={descriptor.capabilities.jsonEditor ? onRefClick : undefined}
+						getNameSuggestions={descriptor.capabilities.jsonEditor ? getNameSuggestions : undefined}
+						getPathSuggestions={descriptor.capabilities.jsonEditor ? getPathSuggestions : undefined}
+						getSecretNameSuggestions={descriptor.capabilities.jsonEditor
+							? getSecretNameSuggestions
+							: undefined}
+						{extraPanels}
+					/>
+				{/each}
+			</Accordion.Root>
 
-		{@render toolbar()}
+			{@render toolbar()}
+		</div>
 		<div id="editor-bottom"></div>
 	</div>
 

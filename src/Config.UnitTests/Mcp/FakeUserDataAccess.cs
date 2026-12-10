@@ -344,24 +344,30 @@ public class FakeUserDataAccess : IUserDataAccess
         return Task.CompletedTask;
     }
 
-    public Task RevokeCredentialsForUser(Guid userId, CancellationToken cancellationToken)
+    public Task<bool> ResetPasswordAndRevokeCredentials(Guid userId, string newHash, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
+            var user = _users.FirstOrDefault(u => u.Id == userId);
+            if (user == null)
+                return Task.FromResult(false);
+            user.PasswordHash = newHash;
             _sessions.RemoveAll(s => s.UserId == userId);
             _tokens.RemoveAll(t => t.UserId == userId);
         }
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 
     // ---- Personal Access Tokens ---------------------------------------------------------------
 
-    public Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, CancellationToken cancellationToken)
+    public Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, string sessionToken, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
             if (!IsLive(token.UserId))
                 return Task.FromResult(TokenInsertResult.UserNotLive);
+            if (!_sessions.Any(s => s.Token == sessionToken && s.UserId == token.UserId))
+                return Task.FromResult(TokenInsertResult.SessionNotFound);
             var own = _tokens.Where(t => t.UserId == token.UserId).ToList();
             if (own.Count >= maxPerUser)
                 return Task.FromResult(TokenInsertResult.LimitReached);

@@ -546,6 +546,52 @@ public class ConfigurationChangeServiceTests
     }
 
     [Test]
+    public async Task Apply_AnotherWriterRightAfterTheCommit_ResultIsThisSave()
+    {
+        var changeId = await PreviewOk(RaiseTimeout());
+        DateTime savedUpdateUtc = default;
+        _data.InsertConfiguration(Arg.Any<ConfigurationHeader>(), Arg.Any<CancellationToken>(), Arg.Any<SaveOptions?>())
+            .Returns(async ci =>
+            {
+                var header = ci.ArgAt<ConfigurationHeader>(0);
+                var version = await _real.InsertConfiguration(header, ci.ArgAt<CancellationToken>(1), ci.ArgAt<SaveOptions?>(2));
+                savedUpdateUtc = (await _real.GetConfiguration(header.Id, Ct, includeHistory: false)).UpdateUtc;
+                // A concurrent edit commits before the apply builds its result.
+                await Save(Header(DatabaseId, "Renamed", Section(D1, """{"Timeout":90}""", new[] { App1, App2 }, new[] { Env1 })), "bob");
+                return version;
+            });
+
+        var result = await Apply(changeId);
+
+        Assert.IsTrue(result.Succeeded, string.Join(" | ", result.Refusals));
+        Assert.AreEqual(DatabaseId, result.Applied!.Id);
+        Assert.AreEqual("Database", result.Applied.Name);
+        Assert.AreEqual(2, result.Applied.Version);
+        Assert.AreEqual(savedUpdateUtc, result.Applied.UpdatedUtc);
+        Assert.AreEqual(3, (await _real.GetConfiguration(DatabaseId, Ct, includeHistory: false)).Version);
+    }
+
+    [Test]
+    public async Task Apply_HeaderPermanentlyDeletedRightAfterTheCommit_StillSucceeds()
+    {
+        var changeId = await PreviewOk(RaiseTimeout());
+        _data.InsertConfiguration(Arg.Any<ConfigurationHeader>(), Arg.Any<CancellationToken>(), Arg.Any<SaveOptions?>())
+            .Returns(async ci =>
+            {
+                var header = ci.ArgAt<ConfigurationHeader>(0);
+                var version = await _real.InsertConfiguration(header, ci.ArgAt<CancellationToken>(1), ci.ArgAt<SaveOptions?>(2));
+                _real.DeleteConfiguration(header.Id, permanent: true);
+                return version;
+            });
+
+        var result = await Apply(changeId);
+
+        Assert.IsTrue(result.Succeeded, string.Join(" | ", result.Refusals));
+        Assert.AreEqual(2, result.Applied!.Version);
+        Assert.AreEqual("Database", result.Applied.Name);
+    }
+
+    [Test]
     public async Task Apply_UnknownId_NotFound()
     {
         AssertRefused(await Apply("0123456789abcdef0123456789abcdef"), ChangeRefusalCode.NotFound, "change not found or expired");

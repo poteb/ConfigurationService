@@ -17,11 +17,25 @@ public class SnapshotDataProviderTests
 {
     private static readonly DateTime T0 = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>A header as the save writes it: every section has the header's <c>CreatedUtc</c>.</summary>
     private static ConfigurationHeader Header(string id, string name, DateTime created, params Configuration[] sections) => new()
+    {
+        Id = id, Name = name, CreatedUtc = created, IsActive = true,
+        Configurations = sections.Select(s => { s.HeaderId = id; s.CreatedUtc = created; return s; }).ToList()
+    };
+
+    /// <summary>A header as legacy data can hold it: the sections keep their own times.</summary>
+    private static ConfigurationHeader LegacyHeader(string id, string name, DateTime created, params Configuration[] sections) => new()
     {
         Id = id, Name = name, CreatedUtc = created, IsActive = true,
         Configurations = sections.Select(s => { s.HeaderId = id; return s; }).ToList()
     };
+
+    private static Configuration At(Configuration section, DateTime created)
+    {
+        section.CreatedUtc = created;
+        return section;
+    }
 
     private static Configuration Section(string id, string json, string[]? apps = null, string[]? envs = null, bool active = true, bool deleted = false, bool encrypted = false) => new()
     {
@@ -171,6 +185,63 @@ public class SnapshotDataProviderTests
 
         Assert.AreEqual("sA", (await Get(provider, "A")).Id);
         CollectionAssert.AreEqual(new[] { "A" }, ties);
+    }
+
+    [Test]
+    public async Task LegacySections_NewestSectionTimeWins_LikeSql_NotTheHeaderTime()
+    {
+        // h1 is the newer header, but h2's section is newer: SQL orders by the section's CreatedUtc.
+        var ties = new List<string>();
+        var provider = new SnapshotDataProvider(Snapshot(
+            LegacyHeader("h1", "A", T0.AddHours(1), At(Section("s1", "{}"), T0)),
+            LegacyHeader("h2", "A", T0, At(Section("s2", "{}"), T0.AddMinutes(30)))), null, CalculatorMode.Human, ties.Add);
+
+        var result = await Get(provider, "A");
+
+        Assert.AreEqual("s2", result.Id);
+        Assert.AreEqual(T0.AddMinutes(30), result.CreatedUtc);
+        CollectionAssert.IsEmpty(ties);
+    }
+
+    [Test]
+    public async Task LegacySections_InOneHeader_NewerSectionWins_NoTie()
+    {
+        var ties = new List<string>();
+        var provider = new SnapshotDataProvider(Snapshot(
+            LegacyHeader("h1", "A", T0, At(Section("s1", "{}"), T0.AddMinutes(2)), At(Section("s0", "{}"), T0.AddMinutes(1)))),
+            null, CalculatorMode.Human, ties.Add);
+
+        Assert.AreEqual("s1", (await Get(provider, "A")).Id);
+        CollectionAssert.IsEmpty(ties);
+    }
+
+    [Test]
+    public async Task LegacySections_EqualTopSectionTime_TieReported()
+    {
+        var ties = new List<string>();
+        var provider = new SnapshotDataProvider(Snapshot(
+            LegacyHeader("h1", "A", T0.AddHours(1), At(Section("sB", "{}"), T0)),
+            LegacyHeader("h2", "A", T0, At(Section("sA", "{}"), T0))), null, CalculatorMode.Human, ties.Add);
+
+        Assert.AreEqual("sA", (await Get(provider, "A")).Id);
+        CollectionAssert.AreEqual(new[] { "A" }, ties);
+    }
+
+    [Test]
+    public async Task Replacement_ModelsTheSave_SectionsGetTheHeaderTime()
+    {
+        // Before: the legacy h1 section (old time) loses to h2. The proposal for h1 is saved with h1's CreatedUtc on
+        // every section, which is newer than h2's section: after the save SQL picks h1.
+        var legacy = LegacyHeader("h1", "A", T0.AddHours(1), At(Section("s1", """{"v":1}"""), T0));
+        var other = LegacyHeader("h2", "A", T0, At(Section("s2", """{"v":2}"""), T0.AddMinutes(30)));
+        var snapshot = Snapshot(legacy, other);
+        var proposed = LegacyHeader("h1", "A", T0.AddHours(1), At(Section("s1", """{"v":3}"""), T0));
+
+        Assert.AreEqual("s2", (await Get(new SnapshotDataProvider(snapshot, null, CalculatorMode.Human), "A")).Id);
+        var after = await Get(new SnapshotDataProvider(snapshot, proposed, CalculatorMode.Human), "A");
+        Assert.AreEqual("s1", after.Id);
+        Assert.AreEqual(T0.AddHours(1), after.CreatedUtc);
+        Assert.AreEqual(T0, proposed.Configurations[0].CreatedUtc, "the caller's proposal is not changed");
     }
 
     [Test]

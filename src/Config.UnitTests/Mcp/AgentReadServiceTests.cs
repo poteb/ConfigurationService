@@ -382,6 +382,21 @@ public class AgentReadServiceTests
         CollectionAssert.IsEmpty(forDb.ReferencedByTransitive);
     }
 
+    [Test]
+    public async Task FindReferences_EncryptedTarget_ReadableReferencersListed_OwnReferencesEmpty()
+    {
+        AddHeader("enc", "Enc", Section("s1", """{"X":"$ref:Hosts#"}""", encrypted: true));
+        AddHeader("hosts", "Hosts", Section("s2", "{}"));
+        AddHeader("billing", "Billing", Section("s3", """{"Pw":"$ref:enc#Password"}"""));
+        AddHeader("shop", "Shop", Section("s4", """{"B":"$ref:Billing#"}"""));
+
+        var dto = await _sut.FindReferences(null, "enc", default);
+
+        CollectionAssert.AreEqual(new[] { "Billing" }, dto.ReferencedBy);
+        CollectionAssert.AreEqual(new[] { "Billing", "Shop" }, dto.ReferencedByTransitive);
+        CollectionAssert.IsEmpty(dto.References);
+    }
+
     // ---- list_applications / list_environments / list_secret_names -----------------------------
 
     [Test]

@@ -112,7 +112,19 @@ public class AdminDataProvider : IAdminDataProvider
                 "SELECT [Id], [Content], [CreatedUtc] FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = @id ORDER BY [CreatedUtc] DESC, [Id] DESC",
                 new { id }, cancellationToken: cancellationToken))).ToList();
 
-        return rows.Skip((page - 1) * pageSize).Take(pageSize).Select(ToHistoryEntry).ToList();
+        return Page(rows, page, pageSize).Select(ToHistoryEntry).ToList();
+    }
+
+    /// <summary>
+    /// One page of <paramref name="rows"/> (history per header is small, so paging is in memory). The offset is
+    /// computed in 64 bits, so a large page number cannot overflow; an offset past the end gives an empty page.
+    /// </summary>
+    internal static IEnumerable<T> Page<T>(IReadOnlyList<T> rows, int page, int pageSize)
+    {
+        var offset = Math.Max(0L, ((long)page - 1) * pageSize);
+        if (offset >= rows.Count || pageSize <= 0)
+            return Enumerable.Empty<T>();
+        return rows.Skip((int)offset).Take(pageSize);
     }
 
     public async Task<HeaderHistoryEntry?> GetHeaderHistoryEntry(string headerId, int historyId, CancellationToken cancellationToken)
@@ -141,7 +153,7 @@ public class AdminDataProvider : IAdminDataProvider
                 "SELECT [Content] FROM [ConfigurationHeaderHistory] WHERE [HeaderId] = @headerId ORDER BY [CreatedUtc] DESC",
                 new { headerId }, cancellationToken: cancellationToken))).ToList();
 
-        var paged = rows.Skip((page - 1) * pageSize).Take(pageSize);
+        var paged = Page(rows, page, pageSize);
         var result = new List<Configuration>();
         foreach (var json in paged)
         {
@@ -190,13 +202,11 @@ public class AdminDataProvider : IAdminDataProvider
         if (options.Mode == SaveMode.ConditionalUpdate && options.ExpectedVersion == null)
             throw new ArgumentException("A conditional update needs an expected version.", nameof(options));
 
-        // Conditional (agent) saves use server time; the legacy upsert keeps the times the caller sent.
-        if (options.Mode != SaveMode.Upsert)
-        {
-            var now = DateTime.UtcNow;
-            header.UpdateUtc = now;
-            if (options.Mode == SaveMode.ConditionalCreate) header.CreatedUtc = now;
-        }
+        // Every save stamps UpdateUtc with server time (the history "Current" row shows it). A conditional create
+        // also gets server time as CreatedUtc; the legacy upsert keeps the CreatedUtc the caller sent.
+        var now = DateTime.UtcNow;
+        header.UpdateUtc = now;
+        if (options.Mode == SaveMode.ConditionalCreate) header.CreatedUtc = now;
 
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
@@ -448,6 +458,12 @@ public class AdminDataProvider : IAdminDataProvider
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        // The coverage of every header with a section in this scope changes: advance its version, so the database stamp
+        // changes too (a delete and re-create with the same id and flag must not restore the old stamp).
+        await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE [ConfigurationHeaders] SET [Version] = [Version] + 1 WHERE [Deleted] = 0 AND [Id] IN (" +
+            "SELECT c.[HeaderId] FROM [Configurations] c INNER JOIN [ConfigurationEnvironments] ce ON ce.[ConfigurationId] = c.[Id] WHERE ce.[EnvironmentId] = @id)",
+            new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationEnvironments] WHERE [EnvironmentId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretEnvironments] WHERE [EnvironmentId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Environments] WHERE [Id] = @id", new { id }, transaction, cancellationToken: cancellationToken));
@@ -491,6 +507,11 @@ public class AdminDataProvider : IAdminDataProvider
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        // See DeleteEnvironment: the headers whose coverage changes advance their version.
+        await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE [ConfigurationHeaders] SET [Version] = [Version] + 1 WHERE [Deleted] = 0 AND [Id] IN (" +
+            "SELECT c.[HeaderId] FROM [Configurations] c INNER JOIN [ConfigurationApplications] ca ON ca.[ConfigurationId] = c.[Id] WHERE ca.[ApplicationId] = @id)",
+            new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ConfigurationApplications] WHERE [ApplicationId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [SecretApplications] WHERE [ApplicationId] = @id", new { id }, transaction, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Applications] WHERE [Id] = @id", new { id }, transaction, cancellationToken: cancellationToken));

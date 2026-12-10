@@ -281,13 +281,24 @@ public class UserDataAccess : IUserDataAccess
         await conn.ExecuteAsync(new CommandDefinition(sql, cancellationToken: cancellationToken));
     }
 
-    public async Task RevokeCredentialsForUser(Guid userId, CancellationToken cancellationToken)
+    public async Task<bool> ResetPasswordAndRevokeCredentials(Guid userId, string newHash, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+        // The update locks the user row until the commit: a concurrent InsertToken waits on its owner-row lock and
+        // then finds its Session gone.
+        var rows = await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE [Users] SET [PasswordHash] = @newHash WHERE [Id] = @userId", new { userId, newHash }, tx, cancellationToken: cancellationToken));
+        if (rows != 1)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return false;
+        }
+
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [Sessions] WHERE [UserId] = @userId", new { userId }, tx, cancellationToken: cancellationToken));
         await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [PersonalAccessTokens] WHERE [UserId] = @userId", new { userId }, tx, cancellationToken: cancellationToken));
         await tx.CommitAsync(cancellationToken);
+        return true;
     }
 
     // ---------- Personal Access Tokens ----------
@@ -307,7 +318,7 @@ public class UserDataAccess : IUserDataAccess
         return id != null;
     }
 
-    public async Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, CancellationToken cancellationToken)
+    public async Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, string sessionToken, CancellationToken cancellationToken)
     {
         const string insertSql = """
             INSERT INTO [PersonalAccessTokens] ([Id], [UserId], [Name], [TokenHash], [Scope], [CreatedUtc], [ExpiresUtc], [LastUsedUtc])
@@ -317,6 +328,14 @@ public class UserDataAccess : IUserDataAccess
         await using var tx = await conn.BeginTransactionAsync(cancellationToken);
         if (!await LockLiveUser(conn, tx, token.UserId, cancellationToken))
             return TokenInsertResult.UserNotLive;
+
+        // Under the owner-row lock: a password reset that revoked the issuing Session has committed before this
+        // read, or waits for this transaction (and then deletes the new token too).
+        var session = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM [Sessions] WHERE [Token] = @sessionToken AND [UserId] = @UserId",
+            new { sessionToken, token.UserId }, tx, cancellationToken: cancellationToken));
+        if (session == 0)
+            return TokenInsertResult.SessionNotFound;
 
         var count = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
             "SELECT COUNT(*) FROM [PersonalAccessTokens] WHERE [UserId] = @UserId", new { token.UserId }, tx, cancellationToken: cancellationToken));

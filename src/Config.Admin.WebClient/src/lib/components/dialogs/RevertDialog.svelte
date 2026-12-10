@@ -17,12 +17,13 @@
 	/*
 	 * Revert always shows the preview first: show() asks the API for the preview with the
 	 * current version, and "Revert" applies that previewed change (human mode: a truncated
-	 * preview still has a changeId).
+	 * preview still has a changeId). After a successful apply the dialog stays open, busy,
+	 * until onApplied (the editor reload) has finished.
 	 */
 	let {
 		headerId,
 		onApplied
-	}: { headerId: string; onApplied: (version: number) => void } = $props();
+	}: { headerId: string; onApplied: (version: number) => void | Promise<void> } = $props();
 
 	let open = $state(false);
 	let target = $state<{ historyId: number; replacedUtc: string } | null>(null);
@@ -30,6 +31,7 @@
 	let error = $state('');
 	let loading = $state(false);
 	let applying = $state(false);
+	let reloading = $state(false);
 	let changeId = $state<string | null>(null);
 	// A stale preview response (the dialog was reopened meanwhile) is dropped.
 	let request = 0;
@@ -77,9 +79,17 @@
 			error = revertErrorMessage(result.error);
 			return;
 		}
-		open = false;
 		toast.success(`Reverted to the version replaced at ${formatUtc(target.replacedUtc)}`);
-		onApplied(result.value?.version ?? 0);
+		// Keep the dialog open (busy) until the editor has reloaded the reverted version. A dialog
+		// closed meanwhile (request moved on) is not touched again.
+		const current = request;
+		reloading = true;
+		try {
+			await onApplied(result.value?.version ?? 0);
+		} finally {
+			reloading = false;
+			if (current === request) open = false;
+		}
 	}
 
 	$effect(() => {
@@ -102,6 +112,9 @@
 		<div class="flex flex-col gap-3 text-sm" data-testid="revert-preview">
 			{#if loading}
 				<p class="text-muted-foreground">Loading preview…</p>
+			{/if}
+			{#if reloading}
+				<p class="text-muted-foreground" role="status">Reverted. Reloading the configuration…</p>
 			{/if}
 			{#if error}
 				<div
@@ -157,7 +170,9 @@
 
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-			<Button disabled={!canRevert} onclick={apply}>{applying ? 'Reverting…' : 'Revert'}</Button>
+			<Button disabled={!canRevert} onclick={apply}
+				>{applying ? 'Reverting…' : reloading ? 'Reloading…' : 'Revert'}</Button
+			>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

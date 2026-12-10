@@ -47,7 +47,7 @@ MCP on, "Agents may write" on for the test environment only.
 |---|---|---|---|---|
 | M1 | Create a `read+write` token on the Access tokens page (user menu); the value starts with `cpat_` and is shown once. | | | |
 | M2 | Claude Code connects: `claude mcp add --transport http configservice https://<admin-api>/mcp --header "Authorization: Bearer cpat_…"`; `/mcp` in Claude Code shows the server connected and lists the 11 tools (`tools/list`). | | | |
-| M3 | Claude Desktop connects through the bridge (`npx mcp-remote https://<admin-api>/mcp --header "Authorization: Bearer cpat_…"` in `claude_desktop_config.json`) and lists the 11 tools. | | | |
+| M3 | Claude Desktop **on Windows** connects through the bridge with the README form (`"args": ["mcp-remote", "https://<admin-api>/mcp", "--header", "Authorization:${AUTH_HEADER}"]` and `"env": { "AUTH_HEADER": "Bearer cpat_…" }` in `claude_desktop_config.json`) and lists the 11 tools; the Admin API log shows no 401 for that client (the header with its space arrived in one piece). | | | |
 | M4 | `resolve_configuration` for a known configuration, application and environment returns the same output as Config.Api (encrypted values as `<encrypted: Name#path>`). | | | |
 | M5 | `preview_change` of a configuration that affects only the test environment, then `apply_change`: the client asks for approval of `apply_change`; the change is saved. | | | |
 | M6 | The admin UI header history of that configuration shows the change at once with author `<user> (token: <token name>)`; the `AuditLog` row has `Username` and `TokenName`. | | | |
@@ -55,6 +55,7 @@ MCP on, "Agents may write" on for the test environment only.
 | M8 | Neither client sends an `Origin` header to `/mcp` (check the Admin API log or a proxy). | | | |
 | M9 | Revoke the token on the Access tokens page → the next tool call gets 401 (Claude Code may show an OAuth discovery error, as the README says). | | | |
 | M10 | Startup log of the Admin API has `MCP endpoint enabled at /mcp`; with no environment on it also has the "No environment has \"Agents may write\" on" warning. | | | |
+| M11 | Rollback rehearsal (README, *Upgrading to the MCP version* → *Roll back*): set `Mcp:Enabled=false`, restore the old binary, redeploy the new one; before MCP is turned on again, `DELETE FROM [PersonalAccessTokens]` runs, and an old token then gets 401 on `/mcp`. | | | |
 
 ## Part 3 — Acceptance criteria → proof
 

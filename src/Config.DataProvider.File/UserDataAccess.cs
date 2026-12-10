@@ -38,8 +38,8 @@ public class UserDataAccess : IUserDataAccess
     public Task DeleteSessionsForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
     public Task DeleteOtherSessionsForUser(Guid userId, string keepToken, CancellationToken cancellationToken) => throw NotSupported();
     public Task CleanupExpired(CancellationToken cancellationToken) => throw NotSupported();
-    public Task RevokeCredentialsForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
-    public Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<bool> ResetPasswordAndRevokeCredentials(Guid userId, string newHash, CancellationToken cancellationToken) => throw NotSupported();
+    public Task<TokenInsertResult> InsertToken(PersonalAccessToken token, int maxPerUser, string sessionToken, CancellationToken cancellationToken) => throw NotSupported();
     public Task<bool> RegenerateToken(Guid tokenId, Guid ownerId, byte[] newHash, DateTime expiresUtc, CancellationToken cancellationToken) => throw NotSupported();
     public Task<TokenUser?> GetTokenUser(byte[] tokenHash, DateTime now, CancellationToken cancellationToken) => throw NotSupported();
     public Task<List<PersonalAccessToken>> GetTokensForUser(Guid userId, CancellationToken cancellationToken) => throw NotSupported();
