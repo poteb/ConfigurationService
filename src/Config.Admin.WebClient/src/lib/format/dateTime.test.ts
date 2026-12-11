@@ -55,9 +55,21 @@ describe('formatInstant', () => {
 	});
 
 	it('keeps the words of a separator and removes only its comma', () => {
-		// Intl: `1.12.26 г., 10:05:07` and `1.12.26, во 10:05:07`.
-		expect(formatInstant(winter, ['bg'], CPH)).toBe('1.12.26 г. 10:05:07');
-		expect(formatInstant(winter, ['mk'], CPH)).toBe('1.12.26 во 10:05:07');
+		// The ICU text differs between versions (Node 22: bg `1.12.26 г., 10:05:07`, mk
+		// `1.12.26, во 10:05:07`), so compare with the Intl text of this runtime: only the comma
+		// and white space may change.
+		const squash = (s: string) => s.replace(/[,،]/g, '').replace(/\s+/g, '');
+		for (const locale of ['bg', 'mk']) {
+			const intl = new Intl.DateTimeFormat([locale], {
+				dateStyle: 'short',
+				timeStyle: 'medium',
+				timeZone: CPH
+			}).format(winter);
+			const ours = formatInstant(winter, [locale], CPH);
+			expect(ours, locale).not.toMatch(/,/);
+			expect(ours, locale).not.toMatch(/\s{2}/);
+			expect(squash(ours), locale).toBe(squash(intl));
+		}
 	});
 
 	it('keeps the Intl text for a locale whose separator has no comma', () => {
