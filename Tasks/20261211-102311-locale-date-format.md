@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -15,7 +15,7 @@ All dates and times in the Admin WebClient use one shared formatter that follows
 - Scope: Admin WebClient only, no API change. Some of the files above exist only on the DARK-47 branch (`feature/DARK-47-mcp-server-agents`, PR #220): start from `main` after #220 is merged, or cover them in a follow-up.
 
 ## Proof
-Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebClient/src` finds only the shared helper (and its test). (2) e2e with Playwright locale `da-DK`, timezone `Europe/Copenhagen`: every date on the header editor, Version history, section History, Users and Access tokens pages matches `dd.mm.yyyy hh.mm.ss`; with `en-US` they match `M/D/YY, h:mm:ss AM/PM`. (3) Test02: with browser language Danish, the same pages show the Danish format.
+Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebClient/src` finds only the shared helper (and its test). (2) e2e with Playwright locale `da-DK`, timezone `Europe/Copenhagen`: every date on the header editor, Version history, section History, Users and Access tokens pages matches `dd.mm.yyyy hh.mm.ss`; with `en-US` they match `M/D/YY h:mm:ss AM/PM` (no comma). (3) Test02: with browser language Danish, the same pages show the Danish format.
 
 ## Notes
 - Grill decisions (Paw, 2026-12-11), light mode, no brainstorm:
@@ -28,7 +28,7 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
 - Workflow feedback:
   - Plan review step: parallel background sub-agents of one session share the session scratchpad, so `<scratchpad>/review/<step>-request.md` collides (DARK-50 overwrote this task's `plan-header.md` during the review; the request file was already built). Proposed change: put the review files under `<scratchpad>/review/<Jira key>/` in df-feature *AI review*.
 
+- Human plan review (Paw, 2026-12-11), quoted: plan "Approve"; proof "B: remove the comma".
+  - Proof change (Paw, 2026-12-11): da-DK stays `dd.mm.yyyy hh.mm.ss`; the formatter removes the comma separator between the date part and the time part in all languages (with `formatToParts`, only the literal between the two parts, not a blind replace). The en-US part of the proof changed from `M/D/YY, h:mm:ss AM/PM` to `M/D/YY h:mm:ss AM/PM`. Plan acceptance criteria updated.
+
 ## Questions
-- Step: df-feature light mode step 5, human plan review. Branch: `feature/DARK-51-locale-date-format`. Plan: `docs/plans/2026-12-11-locale-date-format-plan.md`.
-  1. Approve the plan, or give changes. Fable triage: all 5 findings accepted (RevertDialog dialog/toast e2e, zone-safe unit test, new `parseUtc` cases, fixed `time` counts, toast text when the date is empty); none rejected.
-  2. Proof question: the real `da-DK` output is `01.12.2026, 10.05.07` (comma + space between date and time). The approved proof says `dd.mm.yyyy hh.mm.ss` (no comma). Option A (recommended): change the proof to `dd.mm.yyyy, hh.mm.ss` and use the browser `Intl` output as is. Option B: keep the proof; the helper removes the separator for all locales, so `en-US` becomes `12/1/26 10:05:07 AM` and the `en-US` proof also changes. Only the developer changes an approved proof.

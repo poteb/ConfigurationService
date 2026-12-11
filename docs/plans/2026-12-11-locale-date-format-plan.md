@@ -11,7 +11,8 @@ Docket: `Tasks/20261211-102311-locale-date-format.md`.
 Every date and time that the Admin WebClient shows uses one shared formatter. The formatter
 follows the browser locale (`navigator.languages`) and the local time zone, with one style:
 `Intl.DateTimeFormat(navigator.languages, { dateStyle: 'short', timeStyle: 'medium' })`
-(date + time with seconds). A tooltip (`title`) on each shown date gives the full UTC ISO
+(date + time with seconds), with the comma separator between the date part and the time
+part removed in all languages (decision Paw, 2026-12-11, option B). A tooltip (`title`) on each shown date gives the full UTC ISO
 value. The user never sees a raw ISO/UTC string.
 
 ### Scope
@@ -58,8 +59,8 @@ value. The user never sees a raw ISO/UTC string.
    `Intl.DateTimeFormat`, not `toLocale*`). (Proof 1.)
 2. e2e with Playwright `locale: 'da-DK'`, `timezoneId: 'Europe/Copenhagen'`: every date on
    the header editor, Version history (with the Revert dialog and its toast), section
-   History, Users and Access tokens pages matches the Danish short pattern; with `locale: 'en-US'` every date matches
-   `M/D/YY, h:mm:ss AM/PM`. See *Proof question* for the exact Danish pattern. (Proof 2.)
+   History, Users and Access tokens pages matches `dd.mm.yyyy hh.mm.ss`; with
+   `locale: 'en-US'` every date matches `M/D/YY h:mm:ss AM/PM` (no comma). (Proof 2.)
 3. Each shown date has `title` = the UTC ISO value (`Date.prototype.toISOString()`, for
    example `2026-12-01T09:05:07.000Z`) and `datetime` = the same value.
 4. No raw ISO string in the visible text of these pages (e2e: the `innerText` of `main`
@@ -69,30 +70,21 @@ value. The user never sees a raw ISO/UTC string.
    the Danish format. Manual or Playwright against Test02; recorded in `## Notes`.
 7. `npm run check`, `npm test`, `npm run build` and `npm run test:e2e` are green.
 
-### Proof question (for the plan gate)
+### Proof decision (plan gate, Paw, 2026-12-11)
 
 The real `Intl` output, measured on 2026-12-11 in Playwright's Chromium 151 and in Node 22
 (ICU 77), for `2026-12-01T09:05:07Z` in `Europe/Copenhagen`:
 
-| Locale | Output |
-|---|---|
-| `da-DK` | `01.12.2026, 10.05.07` |
-| `en-US` | `12/1/26, 10:05:07 AM` (plain space before AM) |
+| Locale | `Intl` output | After the separator fix |
+|---|---|---|
+| `da-DK` | `01.12.2026, 10.05.07` | `01.12.2026 10.05.07` |
+| `en-US` | `12/1/26, 10:05:07 AM` | `12/1/26 10:05:07 AM` |
 
-The `en-US` output matches the approved proof. The `da-DK` output has a comma and a space
-between the date and the time (`dd.mm.yyyy, hh.mm.ss`); the approved proof says
-`dd.mm.yyyy hh.mm.ss` (no comma). Options:
-
-- **A (recommended)**: change the proof text to `dd.mm.yyyy, hh.mm.ss`. The code uses the
-  browser's own `Intl` output with no per-locale edit, as the grill decided.
-- **B**: keep the proof; the helper removes the date/time separator literal with
-  `formatToParts` and joins date and time with one space, for all locales. Then `en-US`
-  becomes `12/1/26 10:05:07 AM`, which does not match the approved `en-US` proof, so that
-  part changes too.
-
-Only the developer changes an approved proof. The implementation waits for this answer.
-The plan below is written for option A; option B changes only step 1 (`formatDateTime`)
-and the two e2e patterns.
+The plan gate asked: A, accept the comma and change the proof; or B, keep the da-DK proof
+and remove the comma separator in all languages. Paw chose **B** ("B: remove the comma").
+The en-US part of the proof changed to `M/D/YY h:mm:ss AM/PM`. The removal must touch only
+the separator between the date part and the time part (`formatToParts`), not a blind
+replace.
 
 ## Design
 
@@ -105,6 +97,9 @@ export function parseUtc(iso: string): number;
 /** The formatter for the given locales and zone (cached per key). Defaults: navigator.languages, local zone. */
 export function dateTimeFormatter(locales?: readonly string[], timeZone?: string): Intl.DateTimeFormat;
 
+/** Formats an instant (ms) with the formatter, with the date/time comma separator replaced by one space. */
+export function formatInstant(ms: number, locales?: readonly string[], timeZone?: string): string;
+
 /** Formats a backend timestamp in the browser locale and local zone. Empty → `empty` (default '—'); invalid → the input as is. */
 export function formatDateTime(iso: string | null | undefined, empty?: string): string;
 
@@ -113,6 +108,14 @@ export function utcIso(iso: string | null | undefined): string;
 ```
 
 - Options: `{ dateStyle: 'short', timeStyle: 'medium' }`; `timeZone` only when given (tests).
+- Separator fix (`formatInstant`): `formatToParts`; find the last date part (`year`,
+  `month`, `day`, `weekday`, `era`, `relatedYear`, `yearName`) and the first time part
+  (`hour`, `minute`, `second`, `fractionalSecond`, `dayPeriod`). When the date comes first
+  and every part between them is a `literal`, and that separator text has a comma (`,`,
+  Arabic `،`, full-width `，`, ideographic `、`), replace the separator with one space. Every
+  other part stays as `Intl` gives it (for example the space or U+202F before AM/PM, and
+  the `.` inside a da-DK date or time). A separator without a comma (for example a plain
+  space) and a time-first order stay unchanged.
 - Locales: `navigator.languages` when it is defined and not empty, else `undefined` (the
   runtime default). The app is a static SPA (`ssr = false`), but the guard keeps Vitest and
   any future prerender safe.
@@ -152,15 +155,18 @@ Commit message prefix `DARK-51:`.
    `src/lib/format/dateTime.test.ts`:
    - `parseUtc`: new cases for `Z`, `+01:00`, `+0100` and no-zone values; invalid → NaN.
      (`tokens.test.ts` has no `parseUtc` cases; its `isExpired` no-zone test stays there.)
-   - `dateTimeFormatter(['da-DK'], 'Europe/Copenhagen').format(…)` for
-     `2026-12-01T09:05:07Z` → `01.12.2026, 10.05.07`; `['en-US']` → matches
-     `^12/1/26, 10:05:07\sAM$`;
-     a summer date (`2026-06-15T21:30:00Z` → `15.06.2026, 23.30.00`) to cover DST.
+   - `formatInstant(ms, ['da-DK'], 'Europe/Copenhagen')` for `2026-12-01T09:05:07Z` →
+     `01.12.2026 10.05.07`; `['en-US']` → matches `^12/1/26 10:05:07\sAM$`; a summer date
+     (`2026-06-15T21:30:00Z` → `15.06.2026 23.30.00`) to cover DST.
+   - Separator fix: no comma remains between date and time for `da-DK`, `en-US`, `en-GB`,
+     `de-DE`, `ar` (Arabic comma); a locale whose separator has no comma (for example
+     `sv-SE`, `ja-JP`) gives the same text as `Intl.DateTimeFormat.format`; the
+     date-internal and time-internal literals are unchanged (da-DK keeps its `.`).
    - `formatDateTime`: null/undefined/'' → '—'; custom `empty`; invalid → input; a no-zone
      value equals the same value with `Z`; with `navigator.languages` stubbed to
-     `['da-DK']` (`vi.stubGlobal`), the output equals
-     `dateTimeFormatter(['da-DK']).format(new Date(ms))` (same default zone, so the test
-     passes on a build agent in any zone) and matches the da-DK pattern regex.
+     `['da-DK']` (`vi.stubGlobal`), the output equals `formatInstant(ms, ['da-DK'])`
+     (same default zone, so the test passes on a build agent in any zone) and matches the
+     da-DK pattern regex.
      `afterEach(() => vi.unstubAllGlobals())`, because the stub replaces jsdom's `navigator`.
    - `utcIso`: no-zone value → `…Z` ISO; invalid/empty → ''.
    - Cache: the same key returns the same instance.
@@ -188,11 +194,11 @@ Commit message prefix `DARK-51:`.
    - For each page (header editor + Version history opened + section History loaded, Users,
      Access tokens both tabs): every `time` element's text matches the locale pattern and
      its `title` matches `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`; known inputs give the
-     exact expected text (for example `09.12.2026, 11.00.00` for `2026-12-09T10:00:00`,
+     exact expected text (for example `09.12.2026 11.00.00` for `2026-12-09T10:00:00`,
      no zone, read as UTC); `main`'s `innerText` has no `\d{4}-\d{2}-\d{2}T`.
-   - Patterns (option A): da-DK `^\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2}\.\d{2}$`; en-US
-     `^\d{1,2}/\d{1,2}/\d{2}, \d{1,2}:\d{2}:\d{2}\s(AM|PM)$` (`\s` also accepts U+202F,
-     which older ICU versions put before AM/PM).
+   - Patterns (option B): da-DK `^\d{2}\.\d{2}\.\d{4} \d{2}\.\d{2}\.\d{2}$`; en-US
+     `^\d{1,2}/\d{1,2}/\d{2} \d{1,2}:\d{2}:\d{2}\s(AM|PM)$` (`\s` also accepts U+202F,
+     which some ICU versions put before AM/PM).
    - The count of `time` elements per page is checked against a fixed number calculated
      from the fixture, so a date that is not wrapped fails the test. Header editor: 1
      (Created) + Version history (1 current + number of entries) + section History (number
@@ -201,7 +207,7 @@ Commit message prefix `DARK-51:`.
      `lastUsedUtc`; All users 1 per token with `lastUsedUtc`.
    - RevertDialog (dialog and toast are outside `main`): open the dialog for the
      `2026-12-09T10:00:00` entry; the description `time` has the text for that value
-     (`09.12.2026, 11.00.00` in da-DK) and `title` `2026-12-09T10:00:00.000Z`. After the
+     (`09.12.2026 11.00.00` in da-DK) and `title` `2026-12-09T10:00:00.000Z`. After the
      apply, the toast text ends with the same formatted value. Both locales.
 6. **Self-review and local proof**: `git grep -n "toLocale" src/Config.Admin.WebClient/src`
    (Proof 1); `npm run check`, `npm test`, `npm run build`, `npm run test:e2e` (Proof 2 and
