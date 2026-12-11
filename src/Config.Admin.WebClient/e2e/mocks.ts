@@ -106,7 +106,9 @@ export function makeFixtures() {
 		/** POST Configurations/revert/apply answer. */
 		revertApply: { status: 200, body: { version: 5 } as unknown },
 		/** Bodies of POST Configurations/revert/apply. */
-		revertApplyRequests: [] as unknown[]
+		revertApplyRequests: [] as unknown[],
+		/** POST Configurations/history (section history) answer, as `history`. */
+		sectionHistory: [] as unknown[]
 	};
 }
 
@@ -265,7 +267,8 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		}
 		if (path === '/Configurations/headerhistory' && method === 'POST')
 			return json({ headers: [] });
-		if (path === '/Configurations/history' && method === 'POST') return json({ history: [] });
+		if (path === '/Configurations/history' && method === 'POST')
+			return json({ history: fixtures.sectionHistory });
 		if (path === '/Configurations/revert/apply' && method === 'POST') {
 			fixtures.revertApplyRequests.push(route.request().postDataJSON());
 			return json(fixtures.revertApply.body, fixtures.revertApply.status);

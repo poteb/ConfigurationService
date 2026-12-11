@@ -525,7 +525,7 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(1, result.Count);
-        Assert.AreEqual("c1", result[0].Id);
+        Assert.AreEqual("c1", result[0].Section.Id);
     }
 
     [Test]
@@ -578,7 +578,35 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(2, result.Count);
-        Assert.IsTrue(result[0].CreatedUtc > result[1].CreatedUtc);
+        Assert.IsTrue(result[0].Section.CreatedUtc > result[1].Section.CreatedUtc);
+    }
+
+    [Test]
+    public async Task GetConfigurationHistory_ReadsAuthorFromTheSnapshot()
+    {
+        var withAuthor = new ConfigurationHeader
+        {
+            Id = "h1", UpdatedBy = "Paw", UpdatedByToken = "Claude", ChangeNote = "note",
+            Configurations = new List<Configuration> { new() { Id = "c1", Json = """{"v":2}""", CreatedUtc = new DateTime(2025, 6, 1) } }
+        };
+        var withoutAuthor = new ConfigurationHeader
+        {
+            Id = "h1",
+            Configurations = new List<Configuration> { new() { Id = "c1", Json = """{"v":1}""", CreatedUtc = new DateTime(2025, 1, 1) } }
+        };
+
+        _fileHandler.GetHeaderHistory("h1", 1, 10, Arg.Any<CancellationToken>())
+            .Returns(new List<string> { JsonConvert.SerializeObject(withAuthor), JsonConvert.SerializeObject(withoutAuthor) });
+
+        var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
+
+        Assert.AreEqual(2, result.Count);
+        Assert.AreEqual("Paw", result[0].UpdatedBy);
+        Assert.AreEqual("Claude", result[0].UpdatedByToken);
+        Assert.AreEqual("note", result[0].ChangeNote);
+        Assert.IsNull(result[1].UpdatedBy);
+        Assert.IsNull(result[1].UpdatedByToken);
+        Assert.IsNull(result[1].ChangeNote);
     }
 
     #endregion
