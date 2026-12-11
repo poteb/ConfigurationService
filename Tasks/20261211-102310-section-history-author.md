@@ -30,5 +30,14 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
 - 2026-12-11: plan written (`docs/plans/2026-12-11-section-history-author-plan.md`). Fable plan review: 6 findings (1 should-fix, 5 nitpicks), all accepted and applied; triage in the plan.
 - Finding (not in scope): the panel shows the section's `createdUtc`, and the SqlServer save sets every section's `CreatedUtc` to the header's `CreatedUtc`, so all entries of a section can show the same time.
 - Human plan review (Paw, 2026-12-11): Q1 "Approve". Q2 "New issue after DARK-52": the section History time is out of scope for DARK-50; the main conversation files a separate Jira issue and docket. The date line is not changed.
+- 2026-12-11 implementation (plan steps 1-5), commits `38573e5` (API + providers + tests), `70a0f38` (generated types), `62d687b` (panel + e2e).
+- Local proof (before the PR, 2026-12-11, local, PASSED):
+  - Endpoint test `SectionHistoryEndpointTests.SectionHistory_ShowsTheAgentAuthorAndNote_AndUnknownForOlderEntries` (controller on the SQLite-backed SQL Server provider; legacy save, agent save with `McpChecklistProbe` "M5" + the M5 note, human save): the probe entry has `Paw (token: Claude)` and the note, the older entry `unknown` and no note. Passed.
+  - e2e `e2e/section-history.spec.ts` (2 tests): the probe entry shows `Paw (token: Claude)` and the note, the older entry `unknown` and no note; an entry without `updatedBy` shows `unknown`. Passed.
+  - Full checks: `dotnet build src/Config.sln` green; `dotnet test` 860/860 passed; `npm run check` 0 errors (2 old warnings in other files); `npm test` 115/115; `npm run test:e2e` 49/49 with `--workers=1` on a private port (see feedback below).
+- Self-review: diff matches the plan; date line of the panel not changed; header history endpoints and MCP tools not changed.
+- Workflow feedback:
+  - Step: local e2e (self-review). `playwright.config.ts` has `reuseExistingServer: true` on port 5071; another agent worktree had its dev server on 5071, so the first e2e run tested that worktree's code and failed. Proposed change: the e2e rule for parallel agents says to run on a private port (or the repo's config takes the port from an env var, with `reuseExistingServer` only when it is not set).
+  - Step: local build/tests. With parallel agents on one machine, `dotnet build` and `npm ci` failed with OutOfMemory once, and `npm ci` left a corrupted file in `node_modules` (a JS SyntaxError in vitest workers). Proposed change: the subagent brief says to retry a build with `-m:1` and to delete `node_modules` and run `npm ci` again on an unexplained SyntaxError in `node_modules`; e2e with `--workers=1` under load.
 
 ## Questions
