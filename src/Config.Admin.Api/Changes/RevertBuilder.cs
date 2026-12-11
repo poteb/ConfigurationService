@@ -26,8 +26,14 @@ public sealed class RevertBuilder
 {
     public const string EntryNotFoundMessage = "history entry not found for this configuration";
 
-    /// <summary>The change note of a Revert: <c>Revert to &lt;historyId&gt; (&lt;replacedUtc:u&gt;)</c>.</summary>
-    public static string ChangeNote(HeaderHistoryEntry entry) => $"Revert to {entry.Id} ({AsUtc(entry.CreatedUtc):u})";
+    /// <summary>
+    /// The change note of a Revert: <c>Revert to &lt;historyId&gt; (&lt;savedUtc:u&gt;)</c>, the time the entry's state was
+    /// saved (<see cref="HeaderHistoryEntry.SavedUtc"/>). A state with no known save time:
+    /// <c>Revert to &lt;historyId&gt; (before &lt;replacedUtc:u&gt;)</c>.
+    /// </summary>
+    public static string ChangeNote(HeaderHistoryEntry entry) => entry.SavedUtc is { } saved
+        ? $"Revert to {entry.Id} ({saved:u})"
+        : $"Revert to {entry.Id} (before {AsUtc(entry.CreatedUtc):u})";
 
     /// <summary>The provider returns times without a kind; they are UTC.</summary>
     public static DateTime AsUtc(DateTime value) => value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);

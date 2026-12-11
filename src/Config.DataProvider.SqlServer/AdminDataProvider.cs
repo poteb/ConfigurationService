@@ -189,9 +189,11 @@ public class AdminDataProvider : IAdminDataProvider
         }
         else
         {
+            // A soft delete is a save of the header: it stamps UpdateUtc with server time like every save, so a deleted
+            // state that reaches history (a later save of the header) has the time of its delete (DARK-52).
             conn.Execute(
-                "UPDATE [ConfigurationHeaders] SET [Deleted] = 1, [Version] = [Version] + 1, [UpdatedBy] = @deletedBy, [UpdatedByToken] = NULL, [ChangeNote] = NULL WHERE [Id] = @id",
-                new { id, deletedBy }, transaction);
+                "UPDATE [ConfigurationHeaders] SET [Deleted] = 1, [UpdateUtc] = @now, [Version] = [Version] + 1, [UpdatedBy] = @deletedBy, [UpdatedByToken] = NULL, [ChangeNote] = NULL WHERE [Id] = @id",
+                new { id, deletedBy, now = DateTime.UtcNow }, transaction);
         }
         transaction.Commit();
     }

@@ -59,11 +59,14 @@ public sealed record ReferencesDto(
 public sealed record HistoryDto(ConfigurationDto Current, IReadOnlyList<HistoryEntryDto> Entries);
 
 /// <summary>
-/// A history entry: the state of the header before a save, replaced at <see cref="ReplacedUtc"/>. An encrypted
-/// entry carries metadata only (<see cref="IsActive"/> and <see cref="Sections"/> omitted).
+/// A history entry: a state of the header, saved at <see cref="SavedUtc"/> by <see cref="UpdatedBy"/> with
+/// <see cref="ChangeNote"/> and replaced by the next save at <see cref="ReplacedUtc"/>. <see cref="SavedUtc"/> is
+/// <c>null</c> for a state saved before saves recorded the author. An encrypted entry carries metadata only
+/// (<see cref="IsActive"/> and <see cref="Sections"/> omitted).
 /// </summary>
 public sealed record HistoryEntryDto(
     int HistoryId,
+    DateTime? SavedUtc,
     DateTime ReplacedUtc,
     string UpdatedBy,
     string? ChangeNote,

@@ -117,8 +117,10 @@ public class ReadTools
 
     [McpServerTool(Name = "get_configuration_history", ReadOnly = true, OpenWorld = false)]
     [Description("Gets the change history of a configuration: current (its state now, with author and change note) and " +
-                 "entries, newest first. An entry is the state before a save: historyId, replacedUtc, updatedBy, changeNote, " +
-                 "isActive, encrypted, sections. An entry that was encrypted has metadata only. " + HeaderArgs)]
+                 "entries, newest first. An entry is a state before a later save: historyId, savedUtc, replacedUtc, updatedBy, " +
+                 "changeNote, isActive, encrypted, sections. savedUtc, updatedBy and changeNote describe the save that made " +
+                 "the state; replacedUtc is when the next save replaced it; savedUtc is null for a state saved before " +
+                 "authors were recorded. An entry that was encrypted has metadata only. " + HeaderArgs)]
     public Task<HistoryDto> GetConfigurationHistory(
         [Description("Configuration name (case-insensitive).")] string? name = null,
         [Description("Configuration id.")] string? id = null,
