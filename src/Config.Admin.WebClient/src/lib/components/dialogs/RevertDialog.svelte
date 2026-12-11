@@ -108,7 +108,11 @@
 			<Dialog.Title>Revert to this version</Dialog.Title>
 			<Dialog.Description>
 				{#if target}
-					Revert the configuration to the version replaced at <DateTime value={target.replacedUtc} />.
+					{#if target.replacedUtc}
+						Revert the configuration to the version replaced at <DateTime value={target.replacedUtc} />.
+					{:else}
+						Revert the configuration to this earlier version.
+					{/if}
 					The revert is saved as a new version; the history is kept.
 				{/if}
 			</Dialog.Description>

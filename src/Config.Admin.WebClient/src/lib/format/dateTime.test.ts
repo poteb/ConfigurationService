@@ -54,6 +54,12 @@ describe('formatInstant', () => {
 		}
 	});
 
+	it('keeps the words of a separator and removes only its comma', () => {
+		// Intl: `1.12.26 г., 10:05:07` and `1.12.26, во 10:05:07`.
+		expect(formatInstant(winter, ['bg'], CPH)).toBe('1.12.26 г. 10:05:07');
+		expect(formatInstant(winter, ['mk'], CPH)).toBe('1.12.26 во 10:05:07');
+	});
+
 	it('keeps the Intl text for a locale whose separator has no comma', () => {
 		for (const locale of ['sv-SE', 'ja-JP', 'fr-FR', 'ko-KR']) {
 			const intl = new Intl.DateTimeFormat([locale], {

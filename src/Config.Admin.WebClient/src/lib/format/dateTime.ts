@@ -9,6 +9,7 @@ const DATE_PARTS = new Set<string>(['year', 'month', 'day', 'weekday', 'era', 'r
 const TIME_PARTS = new Set<string>(['hour', 'minute', 'second', 'fractionalSecond', 'dayPeriod']);
 /** Comma, Arabic comma, full-width comma, ideographic comma. */
 const COMMA = /[,،，、]/;
+const COMMAS = /[,،，、]/g;
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -43,7 +44,8 @@ export function dateTimeFormatter(locales?: readonly string[], timeZone?: string
 
 /**
  * Formats an instant. The separator between the date part and the time part loses its comma
- * (`01.12.2026, 10.05.07` → `01.12.2026 10.05.07`); all other text is as `Intl` `format`
+ * (`01.12.2026, 10.05.07` → `01.12.2026 10.05.07`); words in the separator stay (Bulgarian
+ * `1.12.26 г., 10:05:07` → `1.12.26 г. 10:05:07`), and all other text is as `Intl` `format`
  * gives it. `formatToParts` only finds where the separator is: some engines put U+202F
  * before AM/PM in the parts but a plain space in `format`, so the parts are not joined.
  */
@@ -69,7 +71,10 @@ export function formatInstant(ms: number, locales?: readonly string[], timeZone?
 
 	const dateEnd = parts.slice(0, lastDate + 1).reduce((n, p) => n + p.value.length, 0);
 	const timeStart = dateEnd + separator.length;
-	return `${text.slice(0, dateEnd)} ${text.slice(timeStart)}`;
+	// Remove only the comma; keep any word, and join with single spaces.
+	const withoutComma = separator.replace(COMMAS, '').replace(/\s+/g, ' ');
+	const newSeparator = withoutComma.trim() ? withoutComma : ' ';
+	return `${text.slice(0, dateEnd)}${newSeparator}${text.slice(timeStart)}`;
 }
 
 /**
