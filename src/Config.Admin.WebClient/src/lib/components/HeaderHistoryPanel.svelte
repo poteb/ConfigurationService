@@ -119,7 +119,7 @@
 						{/if}
 						{#each entries as entry (entry.historyId)}
 							<Table.Row data-testid="revision-entry">
-								<Table.Cell class="text-muted-foreground">Replaced</Table.Cell>
+								<Table.Cell class="text-muted-foreground">Previous</Table.Cell>
 								<Table.Cell title={entry.replacedUtc ? `Replaced at ${formatUtc(entry.replacedUtc)}` : undefined}>
 									{savedLabel(entry)}
 								</Table.Cell>
