@@ -74,3 +74,16 @@ refuses diffs over 20,000 lines). All three reviews completed.
 | JSON integers beyond JavaScript's safe range are rounded in the Revert diff display (Sol S) | Display only; the apply uses the server-side data, not the displayed values; integers above 2^53 are rare in configuration data. Accepted limit, for the human review to confirm |
 | History paging should page in SQL (Sol S, part) | History per header is small; the in-memory paging of task 02 stays; the overflow is fixed (row 20) |
 | Two unrelated dockets (DARK-48 agent skills, DARK-49 section order) are in the PR (Fable N) | They were committed on the branch before the implementation; they are docket files only. The PR body says so |
+
+## Main-session diff read before the merge (2026-12-11)
+
+Read: the SQL scripts, `Program.cs`, `Auth/` (token handler, scheme selection, `TokenService`, `TokensController` routes),
+`Mcp/McpGateMiddleware.cs`, `McpServerSetup.cs`, `AgentContext.cs`, `Tools/WriteTools.cs`, `ConfigurationChangeService.Apply`,
+the SQL `InsertConfiguration` save (applock, conditional update, before/after-write hooks), `UserDataAccess.GetTokenUser` and
+`TouchTokenLastUsed`, and the `Parser`/`IParser` change. No blocker found.
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | Authentication runs before the rate limiter, so on `/mcp` every request with a `cpat_` bearer does one token lookup in the database, also after the limit is reached (the 429 comes after the lookup). | Recorded, not fixed. Tokens are 256-bit random, so this is load only, not a guessing risk; the limit still stops the tool calls. Revisit if `/mcp` gets abuse traffic. |
+| 2 | `IParser` in `Config.Shared` (netstandard2.0, referenced by the middleware NuGet packages) gets a new optional parameter. That changes the method signature: code compiled against an older `Config.Shared` that implements or calls `IParser` needs a rebuild. | Recorded, not fixed. Only `Config.Api` and `Config.Admin.Api` use `IParser`, and both build from this solution; the middleware packages do not call it. |
+| 3 | Not in the diff: the Octopus variable `EncryptionSettings:JsonEncryptionKey` of the Admin API project is not marked sensitive. | Told the operator 2026-12-11; operator action in Octopus. |
