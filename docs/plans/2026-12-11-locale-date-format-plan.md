@@ -57,8 +57,8 @@ value. The user never sees a raw ISO/UTC string.
    finds only the shared helper and its test (zero hits is also a pass: the helper uses
    `Intl.DateTimeFormat`, not `toLocale*`). (Proof 1.)
 2. e2e with Playwright `locale: 'da-DK'`, `timezoneId: 'Europe/Copenhagen'`: every date on
-   the header editor, Version history, section History, Users and Access tokens pages
-   matches the Danish short pattern; with `locale: 'en-US'` every date matches
+   the header editor, Version history (with the Revert dialog and its toast), section
+   History, Users and Access tokens pages matches the Danish short pattern; with `locale: 'en-US'` every date matches
    `M/D/YY, h:mm:ss AM/PM`. See *Proof question* for the exact Danish pattern. (Proof 2.)
 3. Each shown date has `title` = the UTC ISO value (`Date.prototype.toISOString()`, for
    example `2026-12-01T09:05:07.000Z`) and `datetime` = the same value.
@@ -137,7 +137,9 @@ export function utcIso(iso: string | null | undefined): string;
 - Every date cell and label uses `<DateTime value={…} />`. The e2e finds all shown dates
   with `page.locator('time')`.
 - The RevertDialog toast is a plain string: it uses `formatDateTime` (no tooltip possible
-  in a toast). The RevertDialog description uses `<DateTime>`.
+  in a toast). The RevertDialog description uses `<DateTime>`. When `replacedUtc` is empty
+  (possible: `HeaderHistoryPanel` passes `entry.replacedUtc ?? ''`), the toast says
+  `Reverted to the earlier version` (no "at …", no `—`).
 - Access tokens "Last used": `<DateTime value={token.lastUsedUtc} empty="never" />`.
   `lastUsedLabel` then has no caller; remove it from `tokens.ts` and its test.
 
@@ -148,15 +150,18 @@ Commit message prefix `DARK-51:`.
 
 1. **Helper and unit tests** (TDD). Add `src/lib/format/dateTime.ts` and
    `src/lib/format/dateTime.test.ts`:
-   - `parseUtc`: `Z`, `+01:00`, `+0100` and no-zone values; invalid → NaN (move the
-     existing cases from `tokens.test.ts`).
+   - `parseUtc`: new cases for `Z`, `+01:00`, `+0100` and no-zone values; invalid → NaN.
+     (`tokens.test.ts` has no `parseUtc` cases; its `isExpired` no-zone test stays there.)
    - `dateTimeFormatter(['da-DK'], 'Europe/Copenhagen').format(…)` for
      `2026-12-01T09:05:07Z` → `01.12.2026, 10.05.07`; `['en-US']` → matches
      `^12/1/26, 10:05:07\sAM$`;
      a summer date (`2026-06-15T21:30:00Z` → `15.06.2026, 23.30.00`) to cover DST.
    - `formatDateTime`: null/undefined/'' → '—'; custom `empty`; invalid → input; a no-zone
-     value equals the same value with `Z`; with `navigator.languages` stubbed
-     (`vi.stubGlobal`) the output follows it.
+     value equals the same value with `Z`; with `navigator.languages` stubbed to
+     `['da-DK']` (`vi.stubGlobal`), the output equals
+     `dateTimeFormatter(['da-DK']).format(new Date(ms))` (same default zone, so the test
+     passes on a build agent in any zone) and matches the da-DK pattern regex.
+     `afterEach(() => vi.unstubAllGlobals())`, because the stub replaces jsdom's `navigator`.
    - `utcIso`: no-zone value → `…Z` ISO; invalid/empty → ''.
    - Cache: the same key returns the same instance.
 2. **Component**: add `src/lib/components/DateTime.svelte` as in *Design*.
@@ -188,8 +193,16 @@ Commit message prefix `DARK-51:`.
    - Patterns (option A): da-DK `^\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2}\.\d{2}$`; en-US
      `^\d{1,2}/\d{1,2}/\d{2}, \d{1,2}:\d{2}:\d{2}\s(AM|PM)$` (`\s` also accepts U+202F,
      which older ICU versions put before AM/PM).
-   - The count of `time` elements per page is checked too, so a date that is not wrapped
-     fails the test.
+   - The count of `time` elements per page is checked against a fixed number calculated
+     from the fixture, so a date that is not wrapped fails the test. Header editor: 1
+     (Created) + Version history (1 current + number of entries) + section History (number
+     of loaded entries). Users: 2 per user with a last login, 1 per user with `null` last
+     login, 1 per invite. Access tokens: My tokens 1 per token (Expires) + 1 per token with
+     `lastUsedUtc`; All users 1 per token with `lastUsedUtc`.
+   - RevertDialog (dialog and toast are outside `main`): open the dialog for the
+     `2026-12-09T10:00:00` entry; the description `time` has the text for that value
+     (`09.12.2026, 11.00.00` in da-DK) and `title` `2026-12-09T10:00:00.000Z`. After the
+     apply, the toast text ends with the same formatted value. Both locales.
 6. **Self-review and local proof**: `git grep -n "toLocale" src/Config.Admin.WebClient/src`
    (Proof 1); `npm run check`, `npm test`, `npm run build`, `npm run test:e2e` (Proof 2 and
    the full suite). Write results to the docket `## Notes`.
@@ -204,3 +217,15 @@ Commit message prefix `DARK-51:`.
 - DARK-50 edits `SectionHistoryPanel.svelte` at the same time: the edit here is two lines.
 - Browser language vs Windows regional format: by design (docket decision), the output
   follows the browser language, not the Windows format.
+
+## AI plan review (Fable, 2026-12-11)
+
+0 blockers, 2 should-fix, 3 nitpicks. All accepted, none rejected.
+
+| # | Severity | Finding | Change |
+|---|---|---|---|
+| 1 | should-fix | RevertDialog description and toast have no test (outside `main`) | Step 5: dialog `time` text/title and toast text, both locales; criterion 2 names the dialog |
+| 2 | should-fix | Stubbed-`navigator.languages` unit test had no zone-safe expected value | Step 1: compare with `dateTimeFormatter(['da-DK'])` in the default zone + pattern; `vi.unstubAllGlobals()` |
+| 3 | nitpick | `tokens.test.ts` has no `parseUtc` cases to move | Step 1: write new cases; keep the `isExpired` no-zone test |
+| 4 | nitpick | `time` counts not defined | Step 5: fixed counts from the fixture per page |
+| 5 | nitpick | Empty `replacedUtc` would give "replaced at —" in the toast | Design: toast says "Reverted to the earlier version" when empty |

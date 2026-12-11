@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -23,5 +23,12 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
   - Style: `Intl.DateTimeFormat(navigator.languages, { dateStyle: 'short', timeStyle: 'medium' })`, local time zone. Tooltip (`title`) with the full UTC ISO value.
 - Reviewer check (2026-12-11): Sol ready (Codex CLI logged in with ChatGPT, newest `gpt-6.2-sol`). Fable: Claude subagent. No T3 Code tools in the dispatching session.
 - PR #220 merged 2026-12-11 as 4b8da30; branch from origin/main.
+- Plan written: `docs/plans/2026-12-11-locale-date-format-plan.md`. Real `Intl` output measured (Playwright Chromium 151, Node 22 ICU 77), `2026-12-01T09:05:07Z` in `Europe/Copenhagen`: `da-DK` → `01.12.2026, 10.05.07`; `en-US` → `12/1/26, 10:05:07 AM`.
+- Fable plan review (2026-12-11): 0 blockers, 2 should-fix, 3 nitpicks; all accepted, none rejected. Triage in the plan, section *AI plan review*.
+- Workflow feedback:
+  - Plan review step: parallel background sub-agents of one session share the session scratchpad, so `<scratchpad>/review/<step>-request.md` collides (DARK-50 overwrote this task's `plan-header.md` during the review; the request file was already built). Proposed change: put the review files under `<scratchpad>/review/<Jira key>/` in df-feature *AI review*.
 
 ## Questions
+- Step: df-feature light mode step 5, human plan review. Branch: `feature/DARK-51-locale-date-format`. Plan: `docs/plans/2026-12-11-locale-date-format-plan.md`.
+  1. Approve the plan, or give changes. Fable triage: all 5 findings accepted (RevertDialog dialog/toast e2e, zone-safe unit test, new `parseUtc` cases, fixed `time` counts, toast text when the date is empty); none rejected.
+  2. Proof question: the real `da-DK` output is `01.12.2026, 10.05.07` (comma + space between date and time). The approved proof says `dd.mm.yyyy hh.mm.ss` (no comma). Option A (recommended): change the proof to `dd.mm.yyyy, hh.mm.ss` and use the browser `Intl` output as is. Option B: keep the proof; the helper removes the separator for all locales, so `en-US` becomes `12/1/26 10:05:07 AM` and the `en-US` proof also changes. Only the developer changes an approved proof.
