@@ -11,7 +11,8 @@
 		revertErrorMessage,
 		type Preview
 	} from '#lib/revert/preview.js';
-	import { formatUtc } from '#lib/tokens/tokens.js';
+	import DateTime from '#lib/components/DateTime.svelte';
+	import { formatDateTime } from '#lib/format/dateTime.js';
 	import { toast } from 'svelte-sonner';
 
 	/*
@@ -79,7 +80,11 @@
 			error = revertErrorMessage(result.error);
 			return;
 		}
-		toast.success(`Reverted to the version replaced at ${formatUtc(target.replacedUtc)}`);
+		toast.success(
+			target.replacedUtc
+				? `Reverted to the version replaced at ${formatDateTime(target.replacedUtc)}`
+				: 'Reverted to the earlier version'
+		);
 		// Keep the dialog open (busy) until the editor has reloaded the reverted version. A dialog
 		// closed meanwhile (request moved on) is not touched again.
 		const current = request;
@@ -103,7 +108,11 @@
 			<Dialog.Title>Revert to this version</Dialog.Title>
 			<Dialog.Description>
 				{#if target}
-					Revert the configuration to the version replaced at {formatUtc(target.replacedUtc)}.
+					{#if target.replacedUtc}
+						Revert the configuration to the version replaced at <DateTime value={target.replacedUtc} />.
+					{:else}
+						Revert the configuration to this earlier version.
+					{/if}
 					The revert is saved as a new version; the history is kept.
 				{/if}
 			</Dialog.Description>

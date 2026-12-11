@@ -2,6 +2,7 @@
 	import { getConfigurationHistory } from '#lib/api/adminApi.js';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DateTime from '#lib/components/DateTime.svelte';
 	import JsonEditor from '#lib/editor/JsonEditor.svelte';
 	import { namedItemsFromString } from '#lib/model/mappers.js';
 	import type { Section } from '#lib/model/types.js';
@@ -47,7 +48,7 @@
 			{#each entries as entry, i (i)}
 				<Accordion.Item value={String(i)}>
 					<Accordion.Trigger class="py-1 text-sm hover:no-underline">
-						{new Date(entry.createdUtc).toLocaleString()}
+						<DateTime value={entry.createdUtc} />
 						{#if entry.environments}&nbsp;· {entry.environments}{/if}
 						{#if entry.applications}&nbsp;· {entry.applications}{/if}
 					</Accordion.Trigger>

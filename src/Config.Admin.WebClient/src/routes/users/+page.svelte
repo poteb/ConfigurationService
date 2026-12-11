@@ -4,6 +4,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import DateTime from '#lib/components/DateTime.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -126,8 +127,6 @@
 		if (!result.ok) toast.error(result.error.message);
 		await reload();
 	}
-
-	const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
 </script>
 
 <svelte:head><title>Users</title></svelte:head>
@@ -178,8 +177,8 @@
 								</select>
 							{/if}
 						</Table.Cell>
-						<Table.Cell>{formatDate(user.lastLoginUtc)}</Table.Cell>
-						<Table.Cell>{formatDate(user.createdUtc)}</Table.Cell>
+						<Table.Cell><DateTime value={user.lastLoginUtc} /></Table.Cell>
+						<Table.Cell><DateTime value={user.createdUtc} /></Table.Cell>
 						<Table.Cell class="space-x-1 text-right">
 							{#if user.deleted}
 								<Button variant="outline" size="sm" onclick={() => onRestore(user)}>Restore</Button>
@@ -221,7 +220,7 @@
 								<Table.Cell class="font-medium">{invite.username}</Table.Cell>
 								<Table.Cell>{invite.role}</Table.Cell>
 								<Table.Cell>{invite.createdBy}</Table.Cell>
-								<Table.Cell>{formatDate(invite.expiresUtc)}</Table.Cell>
+								<Table.Cell><DateTime value={invite.expiresUtc} /></Table.Cell>
 								<Table.Cell class="text-right">
 									<Button variant="outline" size="sm" onclick={() => onRevokeInvite(invite)}>
 										Revoke
