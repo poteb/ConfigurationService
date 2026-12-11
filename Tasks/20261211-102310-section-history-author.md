@@ -1,7 +1,7 @@
 # Section History Author
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -39,5 +39,20 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
 - Workflow feedback:
   - Step: local e2e (self-review). `playwright.config.ts` has `reuseExistingServer: true` on port 5071; another agent worktree had its dev server on 5071, so the first e2e run tested that worktree's code and failed. Proposed change: the e2e rule for parallel agents says to run on a private port (or the repo's config takes the port from an env var, with `reuseExistingServer` only when it is not set).
   - Step: local build/tests. With parallel agents on one machine, `dotnet build` and `npm ci` failed with OutOfMemory once, and `npm ci` left a corrupted file in `node_modules` (a JS SyntaxError in vitest workers). Proposed change: the subagent brief says to retry a build with `-m:1` and to delete `node_modules` and run `npm ci` again on an unexplained SyntaxError in `node_modules`; e2e with `--workers=1` under load.
+- Shared step 1: PR #224 opened (https://github.com/poteb/ConfigurationService/pull/224).
+- Shared step 2: TeamCity green on `2f453c6`: Admin API build #101 (id 110500), Admin Client build #92 (id 110501).
+- Shared step 3 (AI PR review, input SHA `2f453c6`): Fable (no fallback necessary) and Sol (`gpt-6.2-sol`, Codex CLI).
+  - Fable 1 (nitpick, BOM added to `SqlServerAdminDataProviderTests.cs`): fixed.
+  - Fable 2 (nitpick, File provider doc said the author fields are always null): fixed.
+  - Fable 3 (nitpick, `UpdatedByDisplay` gives "" for a stored empty `UpdatedBy`, not `unknown`): rejected. Saves never store "" (the user name or null); the panel shows `unknown` anyway (`authorLabel` trims); the header Version history has the same behaviour, and a change to the shared helper is outside DARK-50.
+  - Fable 4 (nitpick, the endpoint test used `Paw` for the human save, plan says `jdoe`): fixed.
+  - Sol 1 (blocker, grade): "changes the Admin API response contract ... Regrade ... Major". Rejected by the agent with this reason, and given to Paw at the step-4 gate (only a human changes a grade): the change is two additive response fields on the internal Admin API `POST Configurations/history`, whose only client is the Admin WebClient in this repo, deployed with it; Paw set Minor with this scope written in the docket ("Admin API section history response (additive fields)"); no data, schema or security change; a revert of the PR rolls it back.
+  - Sol 2 (should-fix, the e2e test could pass with an empty JSON editor, because the note also names McpChecklistProbe and M5): fixed; the test now asserts in the editor (`.cm-content`).
+  - Fixes in `9d3c067`. Rerun: endpoint and provider tests 11/11 passed; `e2e/section-history.spec.ts` 2/2 passed.
+- Workflow feedback:
+  - Step: shared step 3 (Sol). The review guide check "Work that touches contracts ... under a grade below Major is a blocker" made Sol flag an additive field on an internal API that the human graded Minor with that scope. Proposed change: the grade table and the review guide say whether an additive change to an internal API (only clients in the same repo and deploy) is a contract change, and the review guide tells reviewers to read the grade scope in the docket first.
 
 ## Questions
+- Step: shared step 4 (human review of PR #224). Branch: `feature/DARK-50-section-history-author`. PR: https://github.com/poteb/ConfigurationService/pull/224.
+  - Q1: Approve the PR, or ask for changes? AI review triage: see `## Notes`, shared step 3.
+  - Q2 (grade): Sol says the additive `updatedBy`/`changeNote` fields on `POST Configurations/history` are a contract change, so the grade must be Major. The agent rejected it (internal Admin API, only the WebClient of this repo, additive, Minor scope set by you). Keep Minor, or raise to Major (then the Major route runs: reviewer pick, spec, reviews again)?
