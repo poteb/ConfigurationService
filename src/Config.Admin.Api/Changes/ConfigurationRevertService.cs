@@ -17,8 +17,8 @@ public interface IConfigurationRevertService
 
     /// <summary>
     /// Previews the revert of <paramref name="headerId"/> to history entry <paramref name="historyId"/>, with the change
-    /// note <c>Revert to &lt;historyId&gt; (&lt;replacedUtc&gt;)</c>. Refusals are part of the result; a missing header or
-    /// entry is a <see cref="ChangeRefusalCode.NotFound"/> refusal.
+    /// note of <see cref="RevertBuilder.ChangeNote"/> (<c>Revert to &lt;historyId&gt; (&lt;savedUtc&gt;)</c>). Refusals are
+    /// part of the result; a missing header or entry is a <see cref="ChangeRefusalCode.NotFound"/> refusal.
     /// </summary>
     Task<PreviewResult> Preview(ChangeOwner owner, string headerId, int historyId, int expectedVersion, CalculatorMode mode, CancellationToken cancellationToken);
 
@@ -65,6 +65,7 @@ public sealed class ConfigurationRevertService : IConfigurationRevertService
             Entries = entries.Select(e => new RevisionEntry
             {
                 HistoryId = e.Id,
+                SavedUtc = e.SavedUtc,
                 ReplacedUtc = RevertBuilder.AsUtc(e.CreatedUtc),
                 UpdatedBy = AgentReadService.UpdatedByDisplay(e.Header.UpdatedBy, e.Header.UpdatedByToken),
                 ChangeNote = e.Header.ChangeNote

@@ -92,9 +92,20 @@ public class RevertBuilderTests
     }
 
     [Test]
-    public void ChangeNote_HistoryIdAndReplacedTimeAsUtc()
+    public void ChangeNote_HistoryIdAndSavedTimeOfTheState()
     {
-        Assert.AreEqual("Revert to 7 (2026-03-04 05:06:07Z)", RevertBuilder.ChangeNote(Entry(7, Header("h", "Db"))));
+        var state = Header("h", "Db");
+        state.UpdatedBy = "alice";
+        state.UpdateUtc = new DateTime(2026, 3, 1, 2, 3, 4, DateTimeKind.Unspecified);
+
+        Assert.AreEqual("Revert to 7 (2026-03-01 02:03:04Z)", RevertBuilder.ChangeNote(Entry(7, state)));
+    }
+
+    [Test]
+    public void ChangeNote_StateWithoutAuthor_BeforeTheReplacedTime()
+    {
+        // Saved before saves recorded the author: UpdateUtc is what the client sent, not the save time.
+        Assert.AreEqual("Revert to 7 (before 2026-03-04 05:06:07Z)", RevertBuilder.ChangeNote(Entry(7, Header("h", "Db"))));
     }
 
     #endregion

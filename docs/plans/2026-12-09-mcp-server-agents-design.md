@@ -439,7 +439,7 @@ pass through as text.
 | `resolve_configuration` | `name` or `id`, `application`, `environment` | `{output, problems[]}`, redacted; `{encrypted: true, problems: []}` for an encrypted header |
 | `find_references` | `name` or `id` | `{referencedBy[], referencedByTransitive[], references[]}` (header names) |
 | `list_secret_names` | — | `[name]` |
-| `get_configuration_history` | `name` or `id`, `page = 1`, `pageSize = 10 (max 50)` | `{current: {...}, entries: [{historyId, replacedUtc, updatedBy, changeNote, isActive, encrypted, sections: [...]}]}`; encrypted entries as metadata only |
+| `get_configuration_history` | `name` or `id`, `page = 1`, `pageSize = 10 (max 50)` | `{current: {...}, entries: [{historyId, savedUtc, replacedUtc, updatedBy, changeNote, isActive, encrypted, sections: [...]}]}`; encrypted entries as metadata only |
 
 - `find_references` uses the reference scan of `AffectedSetCalculator` (parsed JSON,
   case-insensitive, live headers, non-deleted sections), not the cached dependency graph.
@@ -450,6 +450,8 @@ pass through as text.
   (`ISecretDataAccess.GetSecretNames`) so that no secret value is even decrypted for this tool.
 - `get_configuration_history`: a history entry is the state of the header **before** a save
   (`SnapshotToHistory` runs before each save); `replacedUtc` is when that state was replaced.
+  `savedUtc` (DARK-52) is when that state was saved: the save of its `updatedBy` and
+  `changeNote`; `null` for a state saved before saves recorded the author.
   `current` is the header's current state with its author and change note, so the newest change
   is visible at once. **Proposed — confirm in spec review**: the history query also returns the
   row `Id` (`ConfigurationHeaderHistory.Id`) as `historyId`, the handle for Revert.
@@ -629,17 +631,18 @@ server-side confirmation step.
   when the current header or the history entry is encrypted.
 - **Admin UI**: a header-level history list on the configuration editor page. The first row is
   the current state (author, change note, time); then one row per history entry (time it was
-  replaced, author, change note), each with a "Revert to this version" button. The button
+  saved (DARK-52; `before <replaced time>` when not known), author, change note), each with a "Revert to this version" button. The button
   opens a dialog with the preview (human mode: unredacted, so encrypted headers can be reverted
   in the UI and show their diff). Apply runs the version check and the new-problem rule; the
   environment limit does not apply to humans. The existing section history panel stays.
 - **UI endpoints** (**Proposed — confirm in spec review**), RealUser policy, Session auth:
   - `GET Configurations/{id}/revisions?page&pageSize` → `{current: {version, updatedUtc,
-    updatedBy, changeNote}, entries: [{historyId, replacedUtc, updatedBy, changeNote}]}`.
+    updatedBy, changeNote}, entries: [{historyId, savedUtc, replacedUtc, updatedBy, changeNote}]}`.
   - `POST Configurations/{id}/revert/preview {historyId, expectedVersion}` → preview result.
   - `POST Configurations/revert/apply {changeId}` → `{version}`.
-- **Change note**: the reverted state carries `ChangeNote = "Revert to <historyId> (<replacedUtc>)"`,
-  which the history list and the audit row show.
+- **Change note**: the reverted state carries `ChangeNote = "Revert to <historyId> (<savedUtc>)"`
+  (DARK-52; `(before <replacedUtc>)` when the save time is not known), which the history list and
+  the audit row show.
 
 ## Audit (Q14)
 

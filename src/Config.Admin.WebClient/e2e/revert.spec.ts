@@ -34,8 +34,22 @@ test.beforeEach(async ({ page }) => {
 			changeNote: null
 		},
 		entries: [
-			{ historyId: 12, replacedUtc: '2026-12-09T10:00:00', updatedBy: 'anna', changeNote: 'Host moved' },
-			{ historyId: 11, replacedUtc: '2026-12-01T08:00:00', updatedBy: 'unknown', changeNote: null }
+			// An agent save at 09:30, replaced by the current state at 10:00.
+			{
+				historyId: 12,
+				savedUtc: '2026-12-09T09:30:00Z',
+				replacedUtc: '2026-12-09T10:00:00',
+				updatedBy: 'anna (token: claude)',
+				changeNote: 'Host moved'
+			},
+			// Saved before saves recorded the author: no known save time.
+			{
+				historyId: 11,
+				savedUtc: null,
+				replacedUtc: '2026-12-01T08:00:00',
+				updatedBy: 'unknown',
+				changeNote: null
+			}
 		]
 	};
 	fixtures.revertPreview = { status: 200, body: previewBody };
@@ -71,6 +85,28 @@ test('history is collapsed and loads on open: current state first, then entries 
 	expect(fixtures.revisionsRequests).toBe(1);
 });
 
+test('a row shows when its state was saved (with the author and note of that save), not when it was replaced', async ({
+	page
+}) => {
+	await openHistory(page);
+	const [saved, replaced, olderReplaced] = await page.evaluate(() =>
+		['2026-12-09T09:30:00Z', '2026-12-09T10:00:00Z', '2026-12-01T08:00:00Z'].map((iso) =>
+			new Date(Date.parse(iso)).toLocaleString()
+		)
+	);
+	const agentRow = page.getByTestId('revision-entry').first();
+	await expect(agentRow).toContainText('anna (token: claude)');
+	await expect(agentRow).toContainText('Host moved');
+	await expect(agentRow).toContainText(saved);
+	await expect(agentRow).not.toContainText(replaced);
+	await expect(page.getByTestId('revision-entry').nth(1)).toContainText(`before ${olderReplaced}`);
+
+	await agentRow.getByRole('button', { name: 'Revert to this version' }).click();
+	await expect(page.getByRole('dialog')).toContainText(
+		`Revert the configuration to the version saved at ${saved}.`
+	);
+});
+
 test('revert shows the preview diff and applies it', async ({ page }) => {
 	await openHistory(page);
 	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
@@ -86,7 +122,7 @@ test('revert shows the preview diff and applies it', async ({ page }) => {
 	const revisionsBefore = fixtures.revisionsRequests;
 	await dialog.getByRole('button', { name: 'Revert', exact: true }).click();
 	await expect.poll(() => fixtures.revertApplyRequests).toEqual([{ changeId: 'chg-1' }]);
-	await expect(page.getByText(/Reverted to the version replaced at/)).toBeVisible();
+	await expect(page.getByText(/Reverted to the version saved at/)).toBeVisible();
 	await expect(dialog).toBeHidden();
 	await expect.poll(() => fixtures.revisionsRequests).toBeGreaterThan(revisionsBefore);
 });

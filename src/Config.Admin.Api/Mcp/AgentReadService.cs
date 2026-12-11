@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ModelContextProtocol;
 using Newtonsoft.Json.Linq;
+using pote.Config.Admin.Api.Changes;
 using pote.Config.Admin.Api.Mcp.Dtos;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DbModel;
@@ -203,9 +204,10 @@ public class AgentReadService
     {
         var state = entry.Header;
         var updatedBy = UpdatedByDisplay(state.UpdatedBy, state.UpdatedByToken);
+        var replaced = RevertBuilder.AsUtc(entry.CreatedUtc);
         return currentEncrypted || IsEncrypted(state)
-            ? new HistoryEntryDto(entry.Id, entry.CreatedUtc, updatedBy, state.ChangeNote, null, true, null)
-            : new HistoryEntryDto(entry.Id, entry.CreatedUtc, updatedBy, state.ChangeNote, state.IsActive, false,
+            ? new HistoryEntryDto(entry.Id, entry.SavedUtc, replaced, updatedBy, state.ChangeNote, null, true, null)
+            : new HistoryEntryDto(entry.Id, entry.SavedUtc, replaced, updatedBy, state.ChangeNote, state.IsActive, false,
                 Sections(state, false, names));
     }
 

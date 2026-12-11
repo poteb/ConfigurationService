@@ -4,6 +4,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { authorLabel } from '#lib/revert/preview.js';
+	import { savedLabel, savedPhrase } from '#lib/revert/times.js';
 	import { formatUtc } from '#lib/tokens/tokens.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -12,8 +13,9 @@
 
 	/*
 	 * Header-level history (spec: Revert → Admin UI): the current state first, then one page of
-	 * history entries, newest first, each with "Revert to this version". Collapsed by default;
-	 * it loads when it is opened.
+	 * history entries, newest first, each with "Revert to this version". The time of a row is
+	 * when its state was saved (the same save as its author and change note); the replaced time
+	 * is in the tooltip of the time. Collapsed by default; it loads when it is opened.
 	 */
 	let {
 		headerId,
@@ -118,7 +120,9 @@
 						{#each entries as entry (entry.historyId)}
 							<Table.Row data-testid="revision-entry">
 								<Table.Cell class="text-muted-foreground">Replaced</Table.Cell>
-								<Table.Cell>{entry.replacedUtc ? formatUtc(entry.replacedUtc) : '—'}</Table.Cell>
+								<Table.Cell title={entry.replacedUtc ? `Replaced at ${formatUtc(entry.replacedUtc)}` : undefined}>
+									{savedLabel(entry)}
+								</Table.Cell>
 								<Table.Cell>{authorLabel(entry.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{entry.changeNote ?? ''}</Table.Cell>
 								<Table.Cell>
@@ -139,7 +143,7 @@
 											variant="outline"
 											disabled={!current}
 											onclick={() =>
-												dialog?.show(entry.historyId ?? 0, entry.replacedUtc ?? '', current?.version ?? 0)}
+												dialog?.show(entry.historyId ?? 0, savedPhrase(entry), current?.version ?? 0)}
 										>
 											Revert to this version
 										</Button>

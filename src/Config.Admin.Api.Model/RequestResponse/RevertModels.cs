@@ -22,10 +22,22 @@ public class RevisionCurrent
     public string? ChangeNote { get; set; }
 }
 
-/// <summary>One history entry: the state that a save replaced at <see cref="ReplacedUtc"/>, with the author of that state.</summary>
+/// <summary>
+/// One history entry: a state of the header, saved at <see cref="SavedUtc"/> by <see cref="UpdatedBy"/> with
+/// <see cref="ChangeNote"/>, and replaced by the next save at <see cref="ReplacedUtc"/>.
+/// </summary>
 public class RevisionEntry
 {
     public int HistoryId { get; set; }
+
+    /// <summary>
+    /// When this state was saved; the time of the same save as <see cref="UpdatedBy"/> and <see cref="ChangeNote"/>.
+    /// <c>null</c> for a state saved before saves recorded the author (its save time is not known; it was saved before
+    /// <see cref="ReplacedUtc"/>).
+    /// </summary>
+    public DateTime? SavedUtc { get; set; }
+
+    /// <summary>When the next save replaced this state.</summary>
     public DateTime ReplacedUtc { get; set; }
 
     /// <summary><c>&lt;user&gt;</c>, <c>&lt;user&gt; (token: &lt;name&gt;)</c> for an agent change, or <c>unknown</c>.</summary>
