@@ -107,7 +107,7 @@ public class ConfigurationsController : ControllerBase
             var history = await _dataProvider.GetConfigurationHistory(request.HeaderId, request.Id, request.Page, request.PageSize, cancellationToken);
             var applications = await _dataProvider.GetApplications(cancellationToken);
             var environments = await _dataProvider.GetEnvironments(cancellationToken);
-            var apiHistory = ConfigurationMapper.ToApi(history, applications, environments);
+            var apiHistory = history.Select(e => ConfigurationMapper.ToApiHistory(e, applications, environments)).ToList();
             var response = new ConfigurationHistoryResponse { History = apiHistory, Page = request.Page, PageSize = request.PageSize };
             return Ok(response);
         }

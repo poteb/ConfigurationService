@@ -89,6 +89,35 @@ public class ConfigurationsControllerTests
     }
 
     [Test]
+    public async Task SectionHistory_ReturnsAuthorAndChangeNoteOfEachEntry()
+    {
+        Config.DbModel.Configuration Section(string json) => new()
+        {
+            HeaderId = "h1", Id = "c1", Json = json, IsActive = true,
+            Applications = new List<string> { "app1" }, Environments = new List<string> { "env1" }
+        };
+        _dataProvider.GetConfigurationHistory("h1", "c1", 1, 10, Arg.Any<CancellationToken>()).Returns(new List<SectionHistoryEntry>
+        {
+            new() { Section = Section("""{"v":3}"""), UpdatedBy = "Paw", UpdatedByToken = "Claude", ChangeNote = "agent note" },
+            new() { Section = Section("""{"v":2}"""), UpdatedBy = "jdoe" },
+            new() { Section = Section("""{"v":1}""") }
+        });
+        _dataProvider.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Config.DbModel.Application> { new() { Id = "app1", Name = "App" } });
+        _dataProvider.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Config.DbModel.Environment> { new() { Id = "env1", Name = "Test" } });
+
+        var result = await _controller.GetHistory(new ConfigurationHistoryRequest { HeaderId = "h1", Id = "c1", Page = 1, PageSize = 10 }, CancellationToken.None);
+
+        var response = (ConfigurationHistoryResponse)((OkObjectResult)result.Result!).Value!;
+        Assert.That(response.History.Select(h => h.UpdatedBy), Is.EqualTo(new[] { "Paw (token: Claude)", "jdoe", "unknown" }));
+        Assert.That(response.History.Select(h => h.ChangeNote), Is.EqualTo(new[] { "agent note", null, null }));
+        // The section fields stay as they were.
+        Assert.That(response.History.Select(h => h.Json), Is.EqualTo(new[] { """{"v":3}""", """{"v":2}""", """{"v":1}""" }));
+        Assert.That(response.History.All(h => h.Id == "c1" && h.HeaderId == "h1" && h.IsActive), Is.True);
+        Assert.That(response.History[0].Applications, Does.Contain("\"Name\":\"App\""));
+        Assert.That(response.History[0].Environments, Does.Contain("\"Name\":\"Test\""));
+    }
+
+    [Test]
     public async Task Insert_ValidJson_ReturnsOk()
     {
         _dataProvider.InsertConfiguration(Arg.Any<Config.DbModel.ConfigurationHeader>(), Arg.Any<CancellationToken>(), Arg.Any<SaveOptions?>())

@@ -101,19 +101,23 @@ public class AdminDataProvider : IAdminDataProvider
         throw new NotSupportedException("History entries by id are not supported by the file data provider.");
     }
     
-    public async Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
+    /// <summary>File snapshots have no author (this provider ignores author columns), so the author fields are <c>null</c>.</summary>
+    public async Task<List<SectionHistoryEntry>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         var historyJson = await _fileHandler.GetHeaderHistory(headerId, page, pageSize, cancellationToken);
-        var result = new List<Configuration>();
+        var result = new List<SectionHistoryEntry>();
         foreach (var json in historyJson)
         {
             var header = JsonConvert.DeserializeObject<ConfigurationHeader>(json);
             var configuration = header?.Configurations.FirstOrDefault(c => c.Id == id);
-            if (configuration == null) continue;
+            if (header == null || configuration == null) continue;
             EncryptionHandler.Decrypt(configuration, _encryptionSettings.JsonEncryptionKey);
-            result.Add(configuration);
+            result.Add(new SectionHistoryEntry
+            {
+                Section = configuration, UpdatedBy = header.UpdatedBy, UpdatedByToken = header.UpdatedByToken, ChangeNote = header.ChangeNote
+            });
         }
-        return result.OrderByDescending(c => c.CreatedUtc).ToList();
+        return result.OrderByDescending(e => e.Section.CreatedUtc).ToList();
     }
 
     public void DeleteConfiguration(string id, bool permanent, string? deletedBy = null)

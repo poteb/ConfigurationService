@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -533,8 +533,8 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(1, result.Count);
-        Assert.AreEqual("c1", result[0].Id);
-        Assert.AreEqual("{\"v\":1}", result[0].Json);
+        Assert.AreEqual("c1", result[0].Section.Id);
+        Assert.AreEqual("{\"v\":1}", result[0].Section.Json);
     }
 
     [Test]
@@ -576,8 +576,8 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
         Assert.AreEqual(1, result.Count);
-        Assert.Contains("app1", result[0].Applications);
-        Assert.Contains("env1", result[0].Environments);
+        Assert.Contains("app1", result[0].Section.Applications);
+        Assert.Contains("env1", result[0].Section.Environments);
     }
 
     [Test]
@@ -596,7 +596,35 @@ public class SqlServerAdminDataProviderTests
 
         var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
 
-        Assert.AreEqual("{\"secret\":\"data\"}", result[0].Json);
+        Assert.AreEqual("{\"secret\":\"data\"}", result[0].Section.Json);
+    }
+
+    [Test]
+    public async Task GetConfigurationHistory_ReturnsAuthorOfTheSnapshotState()
+    {
+        // The save copies header.CreatedUtc to every section, and the result is sorted on it: explicit times keep the order.
+        var t0 = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+        ConfigurationHeader Save(int n) => new()
+        {
+            Id = "h1", Name = "Cfg", CreatedUtc = t0.AddMinutes(n), UpdateUtc = t0.AddMinutes(n),
+            Configurations = new List<Configuration> { new() { Id = "c1", HeaderId = "h1", Json = $"{{\"v\":{n}}}" } }
+        };
+
+        await _sut.InsertConfiguration(Save(1), CancellationToken.None, new SaveOptions { UpdatedBy = "Paw", UpdatedByToken = "Claude", ChangeNote = "note 1" });
+        await _sut.InsertConfiguration(Save(2), CancellationToken.None, new SaveOptions { UpdatedBy = "jdoe" });
+        await _sut.InsertConfiguration(Save(3), CancellationToken.None);
+
+        var result = await _sut.GetConfigurationHistory("h1", "c1", 1, 10, CancellationToken.None);
+
+        Assert.AreEqual(2, result.Count);
+        Assert.AreEqual("{\"v\":2}", result[0].Section.Json);
+        Assert.AreEqual("jdoe", result[0].UpdatedBy);
+        Assert.IsNull(result[0].UpdatedByToken);
+        Assert.IsNull(result[0].ChangeNote);
+        Assert.AreEqual("{\"v\":1}", result[1].Section.Json);
+        Assert.AreEqual("Paw", result[1].UpdatedBy);
+        Assert.AreEqual("Claude", result[1].UpdatedByToken);
+        Assert.AreEqual("note 1", result[1].ChangeNote);
     }
 
     #endregion

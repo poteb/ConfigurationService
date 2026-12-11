@@ -13,7 +13,11 @@ public interface IAdminDataProvider : IDataProvider
     Task<List<HeaderHistoryEntry>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken);
     /// <summary>One history entry of a header; <c>null</c> when it does not exist or belongs to another header.</summary>
     Task<HeaderHistoryEntry?> GetHeaderHistoryEntry(string headerId, int historyId, CancellationToken cancellationToken);
-    Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken);
+    /// <summary>
+    /// History of one section: its state in each header history entry that holds it, newest first, with the
+    /// author of that state.
+    /// </summary>
+    Task<List<SectionHistoryEntry>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken);
 
     /// <summary>Deletes a header. A soft delete increments its version and records <paramref name="deletedBy"/> as the author.</summary>
     void DeleteConfiguration(string id, bool permanent, string? deletedBy = null);
