@@ -1,7 +1,7 @@
 # Version History Saved Time
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Trivial
@@ -46,5 +46,11 @@ Approved by Paw, 2026-12-11:
   5. nitpick: the "unspecified kind is UTC" rule is in `HeaderHistoryEntry.SavedUtc` and `RevertBuilder.AsUtc`. Rejected: the Interfaces project cannot use `RevertBuilder`; two one-line copies are clearer than a new shared helper.
   6. nitpick: the DARK-47 plan task files (`06-mcp-read-tools.md`, `09-revert.md`) still name `replacedUtc`. Rejected: they record the DARK-47 plan as it was carried out; the design doc is updated.
 - After the fixes (local): .NET 859/859; e2e `revert.spec.ts` 10/10; `npm run check` 0 errors.
+- Shared step 2 again (after the step-3 fixes): TeamCity Admin API 110498 (#100) and Admin Client 110499 (#91) on 6c2a096: both green. Builds 110496/110497 on 8df180b were green too.
+- Workflow feedback:
+  - Step 2 (TeamCity build): the VCS trigger did not build the PR branch; the agent queued the builds by hand through the REST API. Propose: `df-add-docket` step 2 says how to start the build of a PR branch when no build runs (or the TeamCity trigger covers `feature/*`).
+  - Step 3 (AI review): Fable flagged the grade as a blocker (contracts touched under Trivial), although the human set the grade with the contract change in the docket's In list. Propose: the review guide's grade check skips a grade that the human set with the scope written in the docket, or the grade definitions say that an additive contract field inside one repo's API and UI can be Trivial.
+  - Local proof: the full e2e suite could not run clean on a memory-starved machine (dev server and browser crashes). Propose: `df-subagent-brief` asks the agent to check free commit memory before e2e and to report a degraded machine early, instead of reruns.
 
 ## Questions
+- Step 4 (human review of the PR), branch `feature/DARK-52-version-history-saved-time`, PR #222 (https://github.com/poteb/ConfigurationService/pull/222). Please review the PR. Also please confirm the grade Trivial or raise it: the PR adds `savedUtc` to the revisions API and the MCP history output, marks the MCP `replacedUtc` as UTC, changes the revert note to the saved time, and makes the soft delete stamp `UpdateUtc` (Fable finding 1, rejected by the agent; see `## Notes`). After the approval: shared step 5 (deploy to Test02) and step 6 (Test02 proof).
