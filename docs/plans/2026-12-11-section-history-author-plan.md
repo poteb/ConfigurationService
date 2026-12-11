@@ -124,13 +124,17 @@ message prefix `DARK-50:`. TDD: write the test first, see it fail, then the code
 4. File `GetConfigurationHistory`: the same mapping. File snapshots have no author (the file provider
    ignores author columns), so the fields are null → `unknown`.
 5. `TestDataProvider.GetConfigurationHistory`: return type only.
-6. Tests:
+6. Controller, so the solution builds at the end of this step: `GetHistory(ConfigurationHistoryRequest)`
+   passes `history.Select(e => e.Section).ToList()` to the mapper. Step 2 replaces this line.
+7. Tests:
    - Change the existing SqlServer and File `GetConfigurationHistory_*` tests to read
      `result[i].Section`.
    - New SqlServer test `GetConfigurationHistory_ReturnsAuthorOfTheSnapshotState`: save 1 with
      `SaveOptions { UpdatedBy = "Paw", UpdatedByToken = "Claude", ChangeNote = "note 1" }`, save 2 with
-     `SaveOptions { UpdatedBy = "jdoe" }`, save 3 with no options. History of the section: entry 0
-     is state 2 (`jdoe`, no token, no note), entry 1 is state 1 (`Paw`, `Claude`, `note 1`).
+     `SaveOptions { UpdatedBy = "jdoe" }`, save 3 with no options. Give each save an explicit,
+     increasing `header.CreatedUtc` (the save copies it to every section, and the result is sorted on
+     it), so the order does not depend on the clock. History of the section: entry 0 is state 2
+     (`jdoe`, no token, no note), entry 1 is state 1 (`Paw`, `Claude`, `note 1`).
    - New File test `GetConfigurationHistory_ReadsAuthorFromTheSnapshot`: a serialized snapshot with
      `UpdatedBy`/`UpdatedByToken`/`ChangeNote` set maps to the entry; one without gives nulls.
 
@@ -143,21 +147,25 @@ message prefix `DARK-50:`. TDD: write the test first, see it fail, then the code
    public class ConfigurationHistoryEntry : Configuration
    {
        /// <summary>Display form: "user", "user (token: name)", or "unknown" when no author is stored.</summary>
-       public string UpdatedBy { get; set; } = "unknown";
+       public string UpdatedBy { get; set; } = string.Empty;
        public string? ChangeNote { get; set; }
    }
    ```
 
    It derives from `Configuration`, so the JSON keeps every existing field and only adds
-   `updatedBy` and `changeNote`.
+   `updatedBy` and `changeNote`. The default is empty, not `unknown`: the mapper always sets the
+   value from `UpdatedByDisplay`, so the `unknown` text stays in one place.
 2. `ConfigurationHistoryResponse.History` becomes `List<ConfigurationHistoryEntry>`.
 3. Controller `GetHistory(ConfigurationHistoryRequest)`: map each entry with
    `ConfigurationMapper.ToApi(entry.Section, applications, environments)` for the section fields, and
    `AgentReadService.UpdatedByDisplay(entry.UpdatedBy, entry.UpdatedByToken)` and
    `entry.ChangeNote` for the new fields. Put the mapping in `ConfigurationMapper` as
-   `ToApiHistory(SectionHistoryEntry, applications, environments)` (copies the section fields into a
-   `ConfigurationHistoryEntry`), so the controller stays one line per step. The display rule stays in
-   one place: `AgentReadService.UpdatedByDisplay` (no copy).
+   `ToApiHistory(SectionHistoryEntry, applications, environments)`, so the controller stays one line
+   per step. The section fields are filled by one private generic helper
+   (`Fill<T>(DbModel.Configuration, applications, environments) where T : Configuration, new()`)
+   that both `ToApi(DbModel.Configuration, ...)` and `ToApiHistory` use, so the field list is not
+   copied and a later field cannot be missed in the history response. The display rule stays in one
+   place: `AgentReadService.UpdatedByDisplay` (no copy).
 4. Tests in `ConfigurationsControllerTests`:
    - Test A `SectionHistory_ReturnsAuthorAndChangeNoteOfEachEntry` (substitute provider): three entries
      (agent `Paw`/`Claude`/note, human `jdoe`, no author) → `UpdatedBy` is `Paw (token: Claude)`,
@@ -176,8 +184,10 @@ JSON goes through the endpoint. Mirror the Test02 case:
    `{"A":1,"McpChecklistProbe":"M5"}`.
 3. Save 3 by a human (`UpdatedBy = "jdoe"`), JSON `{"A":1}` (the revert).
 4. `POST Configurations/history` (`controller.GetHistory(new ConfigurationHistoryRequest {...})`):
-   the entry whose JSON contains `"McpChecklistProbe": "M5"` has `UpdatedBy` = `Paw (token: Claude)`
-   and the note; the older entry has `unknown` and no note.
+   the entry whose JSON is `{"A":1,"McpChecklistProbe":"M5"}` (match on the stored JSON or on
+   `McpChecklistProbe`, not on the spaced form of the Test02 proof text) has `UpdatedBy` =
+   `Paw (token: Claude)` and the note; the older entry has `unknown` and no note. Give each save an
+   explicit, increasing `header.CreatedUtc`, as in step 1.
 
 ### 4. Regenerate the API types
 
@@ -201,13 +211,13 @@ JSON goes through the endpoint. Mirror the Test02 case:
      between `Accordion.Trigger` and `Accordion.Content`, so it shows with the entry closed.
    - Add `data-testid="section-history-entry"` on `Accordion.Item`.
 2. `e2e/mocks.ts`: a fixture `sectionHistory` (default `[]`) that the `/Configurations/history` mock
-   returns as `history`, and a counter `sectionHistoryRequests`.
+   returns as `history`.
 3. `e2e/section-history.spec.ts`, mirroring the Test02 proof: fixture with two entries, the newer one
    `{"A":1,"McpChecklistProbe":"M5"}` by `Paw (token: Claude)` with the M5 note, the older one
    `{"A":1}` with `updatedBy: 'unknown'` and no note. Open `/EditConfiguration/cfg-database`, click
    the section History **Load**. Expect entry 0 to contain `Paw (token: Claude)` and the note, entry 1
-   to contain `unknown` and no note element; expand entry 0 and expect `McpChecklistProbe` in its
-   JSON. A second test: an entry with `updatedBy` missing (older API) shows `unknown`.
+   to contain `unknown` and no note element; expand entry 0 and expect `McpChecklistProbe` and `M5`
+   in its JSON. A second test: an entry with `updatedBy` missing (older API) shows `unknown`.
 4. `npm run check`, `npm test`, `npm run test:e2e` green.
 
 ### 6. Self-review and local proof
@@ -216,6 +226,19 @@ JSON goes through the endpoint. Mirror the Test02 case:
   line of the panel; no change to the header history endpoints or the MCP tools.
 - Run the local proof: test B (step 3) and the e2e spec (step 5). Write the results to the docket's
   `## Notes`.
+
+## Plan review triage (Fable, 2026-12-11)
+
+All 6 findings accepted; none rejected.
+
+| # | Severity | Finding | Change |
+|---|---|---|---|
+| 1 | should-fix | Step 1 changes the interface, but the controller changes only in step 2: step 1 does not build | Step 1.6: minimal controller change (`Select(e => e.Section)`) |
+| 2 | nitpick | `UpdatedBy = "unknown"` default copies the display rule | Default `string.Empty`; the mapper always sets it |
+| 3 | nitpick | `ToApiHistory` copies the section field list of `ToApi` | One generic `Fill<T>` helper for both |
+| 4 | nitpick | Tests matched on the spaced JSON form, which the stored JSON does not have | Match on the stored JSON or `McpChecklistProbe`/`M5` |
+| 5 | nitpick | Entry order in the SQLite tests depends on the clock (all sections share the header `CreatedUtc`) | Explicit, increasing `header.CreatedUtc` per save |
+| 6 | nitpick | Unused `sectionHistoryRequests` counter in the mocks | Removed |
 
 ## Risks
 
