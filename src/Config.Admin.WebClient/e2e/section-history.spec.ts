@@ -1,0 +1,73 @@
+import { expect, test, type Page } from '@playwright/test';
+import { makeFixtures, mockAdminApi, seedSession, type Fixtures } from './mocks';
+
+/*
+ * The per-section History panel shows the author and the change note of each entry (DARK-50).
+ * The first test mirrors the Test02 proof: the agent save with McpChecklistProbe, then an older
+ * entry with no stored author.
+ */
+
+const PROBE_NOTE = 'DARK-47 checklist M5: add test key McpChecklistProbe (will be reverted)';
+
+let fixtures: Fixtures;
+
+const entry = (json: string, extra: Record<string, unknown>) => ({
+	headerId: 'cfg-database',
+	id: 'sec-1',
+	json,
+	createdUtc: '2026-12-11T09:00:00Z',
+	isActive: true,
+	deleted: false,
+	isJsonEncrypted: false,
+	applications: '[]',
+	environments: '[]',
+	...extra
+});
+
+test.beforeEach(async ({ page }) => {
+	fixtures = makeFixtures();
+	await mockAdminApi(page, fixtures);
+	await seedSession(page);
+});
+
+async function loadSectionHistory(page: Page) {
+	await page.goto('/EditConfiguration/cfg-database');
+	// Sections start collapsed; the History panel is inside the section.
+	await page.getByRole('button', { name: 'Expand all' }).first().click();
+	await page.getByRole('button', { name: 'Load', exact: true }).click();
+	await expect(page.getByTestId('section-history-entry').first()).toBeVisible();
+	return page.getByTestId('section-history-entry');
+}
+
+test('each entry shows its author; the agent entry also shows its change note', async ({ page }) => {
+	fixtures.sectionHistory = [
+		entry('{"A":1,"McpChecklistProbe":"M5"}', {
+			updatedBy: 'Paw (token: Claude)',
+			changeNote: PROBE_NOTE
+		}),
+		entry('{"A":1}', { updatedBy: 'unknown', changeNote: null })
+	];
+
+	const entries = await loadSectionHistory(page);
+	await expect(entries).toHaveCount(2);
+
+	await expect(entries.nth(0)).toContainText('Paw (token: Claude)');
+	await expect(entries.nth(0).getByTestId('section-history-note')).toHaveText(PROBE_NOTE);
+
+	await expect(entries.nth(1)).toContainText('unknown');
+	await expect(entries.nth(1).getByTestId('section-history-note')).toHaveCount(0);
+
+	// The note shows with the entry closed; opening it shows the JSON of that state.
+	await entries.nth(0).getByRole('button').click();
+	await expect(entries.nth(0)).toContainText('McpChecklistProbe');
+	await expect(entries.nth(0)).toContainText('M5');
+});
+
+test('an entry without updatedBy (older API) shows unknown', async ({ page }) => {
+	fixtures.sectionHistory = [entry('{"A":1}', {})];
+
+	const entries = await loadSectionHistory(page);
+	await expect(entries).toHaveCount(1);
+	await expect(entries.nth(0)).toContainText('unknown');
+	await expect(entries.nth(0).getByTestId('section-history-note')).toHaveCount(0);
+});
