@@ -1,7 +1,7 @@
 # Section History Author
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -29,9 +29,6 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
 - PR #220 merged 2026-12-11 as 4b8da30; branch from origin/main.
 - 2026-12-11: plan written (`docs/plans/2026-12-11-section-history-author-plan.md`). Fable plan review: 6 findings (1 should-fix, 5 nitpicks), all accepted and applied; triage in the plan.
 - Finding (not in scope): the panel shows the section's `createdUtc`, and the SqlServer save sets every section's `CreatedUtc` to the header's `CreatedUtc`, so all entries of a section can show the same time.
+- Human plan review (Paw, 2026-12-11): Q1 "Approve". Q2 "New issue after DARK-52": the section History time is out of scope for DARK-50; the main conversation files a separate Jira issue and docket. The date line is not changed.
 
 ## Questions
-- Step: df-feature light mode, step 5 (human plan review). Branch: `feature/DARK-50-section-history-author`. Plan: `docs/plans/2026-12-11-section-history-author-plan.md`.
-  - Review triage (Fable): changed: (1) step 1 now also adapts the controller so each step builds; (2) API `UpdatedBy` default is empty, not `unknown` (one place for the display rule); (3) one generic `Fill<T>` mapper helper, so the section field list is not copied; (4) tests match the stored JSON, not the spaced form; (5) explicit increasing `CreatedUtc` per save in the SQLite tests; (6) unused e2e counter removed. Rejected: none.
-  - Q1: Approve the plan, or ask for changes?
-  - Q2 (out of scope, needs your decision): every section history entry can show the same time (the save copies the header's `CreatedUtc` to every section). Leave it as it is, give it to DARK-51 (date formatting), or file a new issue?
