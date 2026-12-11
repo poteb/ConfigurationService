@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -25,17 +25,21 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
 - PR #220 merged 2026-12-11 as 4b8da30; branch from origin/main.
 - Plan written: `docs/plans/2026-12-11-locale-date-format-plan.md`. Real `Intl` output measured (Playwright Chromium 151, Node 22 ICU 77), `2026-12-01T09:05:07Z` in `Europe/Copenhagen`: `da-DK` → `01.12.2026, 10.05.07`; `en-US` → `12/1/26, 10:05:07 AM`.
 - Fable plan review (2026-12-11): 0 blockers, 2 should-fix, 3 nitpicks; all accepted, none rejected. Triage in the plan, section *AI plan review*.
-- Workflow feedback:
-  - Plan review step: parallel background sub-agents of one session share the session scratchpad, so `<scratchpad>/review/<step>-request.md` collides (DARK-50 overwrote this task's `plan-header.md` during the review; the request file was already built). Proposed change: put the review files under `<scratchpad>/review/<Jira key>/` in df-feature *AI review*.
-
 - Human plan review (Paw, 2026-12-11), quoted: plan "Approve"; proof "B: remove the comma".
   - Proof change (Paw, 2026-12-11): da-DK stays `dd.mm.yyyy hh.mm.ss`; the formatter removes the comma separator between the date part and the time part in all languages (with `formatToParts`, only the literal between the two parts, not a blind replace). The en-US part of the proof changed from `M/D/YY, h:mm:ss AM/PM` to `M/D/YY h:mm:ss AM/PM`. Plan acceptance criteria updated.
-- Implementation (2026-12-11): plan steps 1-4 done and committed; step 5 e2e spec `e2e/date-format.spec.ts` written and committed but NOT run yet.
-  - `npm run check`: 0 errors (2 old warnings in files this task does not touch). `npm test`: 15 files, 129 tests passed. (A first run at the same time as `check` gave 5 environment errors; the run after it was clean.)
+- Implementation (2026-12-11): plan steps 1-5 done and committed.
   - Finding: in Node 22, `formatToParts` gives U+202F before AM/PM, but `format` gives a plain space (Chromium 151: a plain space in both). So `formatInstant` keeps the `format` text and uses the parts only for the separator offsets.
-  - e2e: port 5071 had recent connections from another worktree, and `playwright.config.ts` reuses an existing server. So the run used a local, uncommitted config on port 5181 (`playwright.dark51.config.ts`, not committed). The run did not finish: the machine ran out of commit memory ("The paging file is too small"), bash could not fork, and `taskkill` timed out. The Vite dev server of this run (port 5181, PID 9848) is still running and could not be stopped.
+  - e2e runs used a local, uncommitted Playwright config on port 5181 (own Vite server, `reuseExistingServer: false`): port 5071 had connections from another worktree, and `playwright.config.ts` reuses an existing server.
+  - A first e2e run stopped when the machine ran out of commit memory ("The paging file is too small"; bash could not fork). After memory came back, the Vite server of that run (PID 9848) was stopped and the runs below were made.
+- Local proof and checks (self-review, 2026-12-11, local, on the branch after commit a792a87 + the e2e fix commit):
+  - Proof 1: `git grep -n "toLocale" src/Config.Admin.WebClient/src` → no hits (exit 1). Pass (zero hits is a pass: the helper uses `Intl.DateTimeFormat`). `formatUtc` / `lastUsedLabel`: no hits.
+  - Proof 2: `e2e/date-format.spec.ts`, Chromium 151, `Europe/Copenhagen`: 8/8 passed. da-DK: every date matches `dd.mm.yyyy hh.mm.ss` (for example `09.12.2026 11.00.00` for the no-zone value `2026-12-09T10:00:00`); en-US: `M/D/YY h:mm:ss AM/PM` (for example `12/9/26 11:00:00 AM`). Pages: header editor (Created), Version history, Revert dialog and toast, section History, Users, Access tokens (both tabs). Fixed `time` counts per page, `title`/`datetime` = UTC ISO, no raw ISO text in `main`.
+  - Proof 3 (Test02): not local; runs at shared step 6.
+  - `npm run check`: 0 errors (2 old warnings in `JsonEditor.svelte` and `SectionTestPanel.svelte`, not touched). `npm test`: 15 files, 129 tests passed. `npm run build`: done.
+  - Full e2e suite (`--workers=1 --retries=1`): 54 passed, 1 flaky: the first test of the run (`access-tokens.spec.ts:38`, the configuration list cell "Database" on `/`) times out on the cold dev-server compile and passes on retry. The configuration list shows no dates; this change does not touch it. With 2+ workers on this loaded machine, 6-7 first-load tests failed in different files per run (timing).
 - Workflow feedback:
-  - e2e step: `playwright.config.ts` has `reuseExistingServer: true` on the fixed port 5071, so parallel agents in other worktrees can test each other's code. Proposed change: an e2e port per worktree (env var for the port and `baseURL`), or `reuseExistingServer: !process.env.CI && !process.env.E2E_OWN_SERVER`.
+  - Plan review step: parallel background sub-agents of one session share the session scratchpad, so `<scratchpad>/review/<step>-request.md` collides (DARK-50 overwrote this task's `plan-header.md` during the review; the request file was already built). Proposed change: put the review files under `<scratchpad>/review/<Jira key>/` in df-feature *AI review*. (The coordinator gave this rule for the PR reviews.)
+  - e2e step: `playwright.config.ts` has `reuseExistingServer: true` on the fixed port 5071, so parallel agents in other worktrees can test each other's code. Proposed change (repo AGENTS.md or the config): an e2e port per worktree (env var for the port and `baseURL`), or no server reuse for agents.
+  - e2e step: the first test of a run is flaky on a cold dev server (5 s expect timeout). Proposed change (repo): a warm-up in `globalSetup`, or `npm run build` + `vite preview` for e2e.
 
 ## Questions
-- Roadblock (technical), step: df-feature *After the plan* step 2 (self-review, local proof). Branch: `feature/DARK-51-locale-date-format`. The machine is out of memory (paging file too small, fork fails, `taskkill` times out). Please free memory (close browsers or agents, or restart), and stop PID 9848 (my Vite server on port 5181) if it still runs. Then resume me: I run the e2e (Proof 2), the grep (Proof 1), the build, and continue to the PR.

@@ -164,6 +164,8 @@ for (const c of cases) {
 		test('header editor, Version history and section History', async ({ page }) => {
 			await page.goto('/EditConfiguration/cfg-database');
 			const main = page.locator('main');
+			// The first dev-server compile of the editor can be slow.
+			await expect(main.getByRole('heading', { name: 'Database' })).toBeVisible({ timeout: 20_000 });
 			await expect(main.getByText(`Created: ${c.text.headerCreated}`)).toBeVisible();
 
 			await page.getByRole('button', { name: 'Version history' }).click();
@@ -174,6 +176,8 @@ for (const c of cases) {
 			await expect(entries.nth(0).locator('time')).toHaveText(c.text.revisionCurrent);
 			await expect(entries.nth(1).locator('time')).toHaveText(c.text.revisionOld);
 
+			// Sections start collapsed.
+			await page.getByRole('button', { name: 'Expand all' }).first().click();
 			await page.getByRole('button', { name: 'Load', exact: true }).click();
 			await expect(main.getByText(c.text.sectionHistory)).toBeVisible();
 			await expect(main.getByText(c.text.sectionHistory).locator('xpath=self::time')).toHaveAttribute(
