@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -43,9 +43,19 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
   - Fable nitpick 2: the Revert dialog description showed "replaced at —" for an empty `replacedUtc`. Fixed: "Revert the configuration to this earlier version."
   - Sol blocker 1, REJECTED (question for the developer at step 4): the Version history shows server-written change notes such as `Revert to 7 (2026-03-04 05:06:07Z)` (`RevertBuilder.ChangeNote`, Admin API). Reason: the change note is stored free text (API, audit, MCP agents use it); it is not a date field that the client formats. A fix is an API/data change (out of scope: "no API change") or client parsing of free text. Proposed: a follow-up issue, if the developer wants it.
   - After the fixes: `npm run check` 0 errors; `npm test` 130 passed; e2e `date-format` + `revert` 17 passed; Proof 1 grep: no hits.
+- Shared step 2, TeamCity `ConfigurationService_BuildAdminClientSveltePote`:
+  - The VCS trigger did not start a build of this branch (other feature branches were built); builds were queued by hand.
+  - Build 94 (`bc3eb8d`, agent BuildSrv06): FAILED in `npm ci`: BuildSrv06 has Node v22.16.0, `@sveltejs/kit@3.2.0` (main, #217) needs >=22.17; BuildSrv06 also has no git. Not caused by this PR.
+  - Build 95 (`bc3eb8d`, BuildSrv04): FAILED in vitest: the new `mk` unit test pinned an ICU text that differs on BuildSrv04 (`1.12.2026 г. 10:05:07`). Fixed in `ddbf0e9`: the `bg`/`mk` test compares with the runtime `Intl` text (only comma and white space may change).
+  - Build 96 (`ddbf0e9`, BuildSrv04): SUCCESS (build + vitest + pack).
 - Workflow feedback:
+  - Implementation: unit tests that pin exact `Intl` text for a locale depend on the ICU version of the build agent. Proposed rule (repo AGENTS.md / review guide): pin exact `Intl` strings only for the locales in the proof; for others, compare with the runtime `Intl` output.
+  - Build step: the VCS trigger did not pick up this branch, and agent BuildSrv06 cannot build the WebClient (Node 22.16, no git). Proposed change: an agent requirement (Node >= 22.17) on the Svelte build config, or update BuildSrv06.
   - Plan review step: parallel background sub-agents of one session share the session scratchpad, so `<scratchpad>/review/<step>-request.md` collides (DARK-50 overwrote this task's `plan-header.md` during the review; the request file was already built). Proposed change: put the review files under `<scratchpad>/review/<Jira key>/` in df-feature *AI review*. (The coordinator gave this rule for the PR reviews.)
   - e2e step: `playwright.config.ts` has `reuseExistingServer: true` on the fixed port 5071, so parallel agents in other worktrees can test each other's code. Proposed change (repo AGENTS.md or the config): an e2e port per worktree (env var for the port and `baseURL`), or no server reuse for agents.
   - e2e step: the first test of a run is flaky on a cold dev server (5 s expect timeout). Proposed change (repo): a warm-up in `globalSetup`, or `npm run build` + `vite preview` for e2e.
 
 ## Questions
+- Step: shared step 4, human review of PR #223 (https://github.com/poteb/ConfigurationService/pull/223). Branch: `feature/DARK-51-locale-date-format`, head `ddbf0e9` (build 96 green). Plan: `docs/plans/2026-12-11-locale-date-format-plan.md`.
+  1. Review and approve the PR, or give changes. AI review triage (Fable + Sol): 2 fixed (separator words kept for `bg`/`mk`; Revert dialog text when the date is empty); 1 rejected (question 2).
+  2. Sol's rejected blocker: the Version history shows server-written change notes such as `Revert to 7 (2026-03-04 05:06:07Z)` (raw UTC). The note is stored text from the Admin API (`RevertBuilder.ChangeNote`), also used by the audit log and agents. Keep it out of scope (a follow-up Jira issue if you want it), or change it in this PR (client parses the note pattern, or an API change)? Recommendation: out of scope, follow-up issue.
