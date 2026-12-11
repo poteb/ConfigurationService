@@ -58,9 +58,12 @@ test('each entry shows its author; the agent entry also shows its change note', 
 	await expect(entries.nth(1).getByTestId('section-history-note')).toHaveCount(0);
 
 	// The note shows with the entry closed; opening it shows the JSON of that state.
+	// Assert inside the JSON editor: the note text also names McpChecklistProbe and M5.
 	await entries.nth(0).getByRole('button').click();
-	await expect(entries.nth(0)).toContainText('McpChecklistProbe');
-	await expect(entries.nth(0)).toContainText('M5');
+	const json = entries.nth(0).locator('.cm-content');
+	await expect(json).toBeVisible();
+	await expect(json).toContainText('"McpChecklistProbe"');
+	await expect(json).toContainText('"M5"');
 });
 
 test('an entry without updatedBy (older API) shows unknown', async ({ page }) => {

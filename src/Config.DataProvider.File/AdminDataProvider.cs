@@ -101,7 +101,10 @@ public class AdminDataProvider : IAdminDataProvider
         throw new NotSupportedException("History entries by id are not supported by the file data provider.");
     }
     
-    /// <summary>File snapshots have no author (this provider ignores author columns), so the author fields are <c>null</c>.</summary>
+    /// <summary>
+    /// The author fields come from the snapshot. Snapshots written by this provider have none (it ignores author
+    /// columns), so they are usually <c>null</c>.
+    /// </summary>
     public async Task<List<SectionHistoryEntry>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         var historyJson = await _fileHandler.GetHeaderHistory(headerId, page, pageSize, cancellationToken);

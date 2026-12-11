@@ -75,7 +75,7 @@ public class SectionHistoryEndpointTests
         await _provider.InsertConfiguration(State(1, """{"A":1}"""), CancellationToken.None); // before DARK-47: no author
         await _provider.InsertConfiguration(State(2, ProbeJson), CancellationToken.None,
             new SaveOptions { UpdatedBy = "Paw", UpdatedByToken = "Claude", ChangeNote = ProbeNote });
-        await _provider.InsertConfiguration(State(3, """{"A":1}"""), CancellationToken.None, new SaveOptions { UpdatedBy = "Paw" });
+        await _provider.InsertConfiguration(State(3, """{"A":1}"""), CancellationToken.None, new SaveOptions { UpdatedBy = "jdoe" });
 
         var result = await _controller.GetHistory(
             new ConfigurationHistoryRequest { HeaderId = "h1", Id = "c1", Page = 1, PageSize = 10 }, CancellationToken.None);
