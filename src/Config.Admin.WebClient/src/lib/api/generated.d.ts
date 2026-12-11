@@ -1589,6 +1589,20 @@ export interface components {
             configurations?: components["schemas"]["Configuration"][] | null;
             isJsonEncrypted?: boolean;
         };
+        ConfigurationHistoryEntry: {
+            headerId?: string | null;
+            id?: string | null;
+            json?: string | null;
+            /** Format: date-time */
+            createdUtc?: string;
+            isActive?: boolean;
+            applications?: string | null;
+            environments?: string | null;
+            deleted?: boolean;
+            isJsonEncrypted?: boolean;
+            updatedBy?: string | null;
+            changeNote?: string | null;
+        };
         ConfigurationHistoryRequest: {
             headerId?: string | null;
             id?: string | null;
@@ -1599,7 +1613,7 @@ export interface components {
         };
         ConfigurationHistoryResponse: {
             headerId?: string | null;
-            history?: components["schemas"]["Configuration"][] | null;
+            history?: components["schemas"]["ConfigurationHistoryEntry"][] | null;
             /** Format: int32 */
             page?: number;
             /** Format: int32 */
