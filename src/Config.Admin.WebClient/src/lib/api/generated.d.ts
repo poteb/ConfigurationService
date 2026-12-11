@@ -373,6 +373,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/Configurations/{id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ConfigurationRevisionsResponse"];
+                        "application/json": components["schemas"]["ConfigurationRevisionsResponse"];
+                        "text/json": components["schemas"]["ConfigurationRevisionsResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/Configurations/{id}/revert/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RevertPreviewRequest"];
+                    "text/json": components["schemas"]["RevertPreviewRequest"];
+                    "application/*+json": components["schemas"]["RevertPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PreviewResult"];
+                        "application/json": components["schemas"]["PreviewResult"];
+                        "text/json": components["schemas"]["PreviewResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/Configurations/revert/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RevertApplyRequest"];
+                    "text/json": components["schemas"]["RevertApplyRequest"];
+                    "application/*+json": components["schemas"]["RevertApplyRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["RevertApplyResponse"];
+                        "application/json": components["schemas"]["RevertApplyResponse"];
+                        "text/json": components["schemas"]["RevertApplyResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/Configurations": {
         parameters: {
             query?: never;
@@ -710,6 +840,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/Environments/{id}/agents-may-write": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["AgentsMayWriteRequest"];
+                    "text/json": components["schemas"]["AgentsMayWriteRequest"];
+                    "application/*+json": components["schemas"]["AgentsMayWriteRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/Secrets": {
         parameters: {
             query?: never;
@@ -883,6 +1054,187 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TokenInfo"][];
+                        "application/json": components["schemas"]["TokenInfo"][];
+                        "text/json": components["schemas"]["TokenInfo"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["CreateTokenRequest"];
+                    "text/json": components["schemas"]["CreateTokenRequest"];
+                    "application/*+json": components["schemas"]["CreateTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CreateTokenResponse"];
+                        "application/json": components["schemas"]["CreateTokenResponse"];
+                        "text/json": components["schemas"]["CreateTokenResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tokens/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TokenOwnerInfo"][];
+                        "application/json": components["schemas"]["TokenOwnerInfo"][];
+                        "text/json": components["schemas"]["TokenOwnerInfo"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tokens/{id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RegenerateTokenRequest"];
+                    "text/json": components["schemas"]["RegenerateTokenRequest"];
+                    "application/*+json": components["schemas"]["RegenerateTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TokenResponse"];
+                        "application/json": components["schemas"]["TokenResponse"];
+                        "text/json": components["schemas"]["TokenResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -1186,6 +1538,9 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgentsMayWriteRequest: {
+            value?: boolean;
+        };
         ApiKeyEntry: {
             name?: string | null;
             key?: string | null;
@@ -1254,12 +1609,31 @@ export interface components {
             configuration?: components["schemas"]["ConfigurationHeader"];
             history?: components["schemas"]["Configuration"][] | null;
         };
+        ConfigurationRevisionsResponse: {
+            current?: components["schemas"]["RevisionCurrent"];
+            entries?: components["schemas"]["RevisionEntry"][] | null;
+        };
         ConfigurationsResponse: {
             configurations?: components["schemas"]["ConfigurationHeader"][] | null;
         };
         CreateInviteRequest: {
             username?: string | null;
             role?: string | null;
+        };
+        CreateTokenRequest: {
+            name?: string | null;
+            scope?: string | null;
+            /** Format: int32 */
+            expiresInDays?: number | null;
+        };
+        CreateTokenResponse: {
+            /** Format: uuid */
+            id?: string;
+            name?: string | null;
+            scope?: string | null;
+            /** Format: date-time */
+            expiresUtc?: string;
+            token?: string | null;
         };
         CreateUserRequest: {
             username?: string | null;
@@ -1279,6 +1653,7 @@ export interface components {
         Environment: {
             id?: string | null;
             name?: string | null;
+            agentsMayWrite?: boolean;
         };
         EnvironmentsResponse: {
             environments?: components["schemas"]["Environment"][] | null;
@@ -1322,9 +1697,72 @@ export interface components {
             application?: string | null;
             environment?: string | null;
         };
+        PreviewChange: {
+            configuration?: string | null;
+            encrypted?: boolean;
+            pairs?: components["schemas"]["PreviewPair"][] | null;
+            diff?: components["schemas"]["PreviewDiffEntry"][] | null;
+            newProblems?: string[] | null;
+        };
+        PreviewDiffEntry: {
+            path?: string | null;
+            op?: string | null;
+            before?: unknown;
+            after?: unknown;
+        };
+        PreviewPair: {
+            application?: string | null;
+            environment?: string | null;
+        };
+        PreviewResult: {
+            changeId?: string | null;
+            /** Format: date-time */
+            expiresUtc?: string | null;
+            canApply?: boolean;
+            readonly refusals?: string[] | null;
+            affectedEnvironments?: string[] | null;
+            storedOnly?: boolean;
+            changes?: components["schemas"]["PreviewChange"][] | null;
+            truncated?: boolean;
+            /** Format: int32 */
+            omittedChanges?: number;
+        };
         RedeemRequest: {
             token?: string | null;
             password?: string | null;
+        };
+        RegenerateTokenRequest: {
+            /** Format: int32 */
+            expiresInDays?: number | null;
+        };
+        RevertApplyRequest: {
+            changeId?: string | null;
+        };
+        RevertApplyResponse: {
+            /** Format: int32 */
+            version?: number;
+        };
+        RevertPreviewRequest: {
+            /** Format: int32 */
+            historyId?: number;
+            /** Format: int32 */
+            expectedVersion?: number;
+        };
+        RevisionCurrent: {
+            /** Format: int32 */
+            version?: number;
+            /** Format: date-time */
+            updatedUtc?: string;
+            updatedBy?: string | null;
+            changeNote?: string | null;
+        };
+        RevisionEntry: {
+            /** Format: int32 */
+            historyId?: number;
+            /** Format: date-time */
+            replacedUtc?: string;
+            updatedBy?: string | null;
+            changeNote?: string | null;
         };
         Secret: {
             headerId?: string | null;
@@ -1363,6 +1801,26 @@ export interface components {
         };
         SettingsResponse: {
             settings?: components["schemas"]["Settings"];
+        };
+        TokenInfo: {
+            /** Format: uuid */
+            id?: string;
+            name?: string | null;
+            scope?: string | null;
+            /** Format: date-time */
+            createdUtc?: string;
+            /** Format: date-time */
+            expiresUtc?: string;
+            /** Format: date-time */
+            lastUsedUtc?: string | null;
+        };
+        TokenOwnerInfo: {
+            /** Format: uuid */
+            id?: string;
+            name?: string | null;
+            owner?: string | null;
+            /** Format: date-time */
+            lastUsedUtc?: string | null;
         };
         TokenResponse: {
             token?: string | null;

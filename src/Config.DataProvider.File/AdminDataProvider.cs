@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using System.Data.Common;
+using Newtonsoft.Json;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DbModel;
 using pote.Config.Encryption;
@@ -80,18 +81,24 @@ public class AdminDataProvider : IAdminDataProvider
         await _fileHandler.SaveApiKeys(JsonConvert.SerializeObject(apiKeys), cancellationToken);
     }
 
-    public async Task<List<ConfigurationHeader>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
+    /// <summary>File history has no row ids: every entry has <c>Id = 0</c> and no <c>CreatedUtc</c>.</summary>
+    public async Task<List<HeaderHistoryEntry>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         var historyJson = await _fileHandler.GetHeaderHistory(id, page, pageSize, cancellationToken);
-        var result = new List<ConfigurationHeader>();
+        var result = new List<HeaderHistoryEntry>();
         foreach (var json in historyJson)
         {
             var header = JsonConvert.DeserializeObject<ConfigurationHeader>(json) 
                                 ?? new ConfigurationHeader { Id = Guid.Empty.ToString(), Name = "Unable to read json"};
             EncryptionHandler.Decrypt(header.Configurations, _encryptionSettings.JsonEncryptionKey);
-            result.Add(header);
+            result.Add(new HeaderHistoryEntry { Id = 0, Header = header });
         }
         return result;
+    }
+
+    public Task<HeaderHistoryEntry?> GetHeaderHistoryEntry(string headerId, int historyId, CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("History entries by id are not supported by the file data provider.");
     }
     
     public async Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
@@ -109,13 +116,20 @@ public class AdminDataProvider : IAdminDataProvider
         return result.OrderByDescending(c => c.CreatedUtc).ToList();
     }
 
-    public void DeleteConfiguration(string id, bool permanent)
+    public void DeleteConfiguration(string id, bool permanent, string? deletedBy = null)
     {
         _fileHandler.DeleteConfiguration(id, permanent);
     }
 
-    public async Task InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken)
+    /// <summary>
+    /// Legacy upsert only: author columns and hooks are ignored and the returned version is 0.
+    /// Conditional modes throw <see cref="NotSupportedException"/>.
+    /// </summary>
+    public async Task<int> InsertConfiguration(ConfigurationHeader header, CancellationToken cancellationToken, SaveOptions? options = null)
     {
+        if (options != null && options.Mode != SaveMode.Upsert)
+            throw new NotSupportedException($"Save mode {options.Mode} is not supported by the file data provider.");
+
         var settings = await GetSettings(cancellationToken);
         header.Configurations.ForEach(c =>
         {
@@ -124,6 +138,23 @@ public class AdminDataProvider : IAdminDataProvider
             EncryptionHandler.Encrypt(c, _encryptionSettings.JsonEncryptionKey);
         });
         await _fileHandler.WriteConfigurationContent(header.Id, JsonConvert.SerializeObject(header), cancellationToken);
+        return 0;
+    }
+
+    public Task<DatabaseStamp> ReadStamp(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider has no database stamp.");
+    }
+
+    public Task<DatabaseStamp> ReadStamp(CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider has no database stamp.");
+    }
+
+    /// <summary>The ids of the header files (a soft delete moves the file to the history folder).</summary>
+    public Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(_fileHandler.GetConfigurationFiles().Select(f => Path.GetFileNameWithoutExtension(f)).ToList());
     }
 
     
@@ -136,6 +167,11 @@ public class AdminDataProvider : IAdminDataProvider
     {
         _fileHandler.DeleteEnvironment(id);
         return Task.CompletedTask;
+    }
+
+    public Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider does not support \"Agents may write\".");
     }
 
 

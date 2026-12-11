@@ -84,7 +84,7 @@ public class ConfigurationsController : ControllerBase
             var history = await _dataProvider.GetHeaderHistory(request.Id, request.Page, request.PageSize, cancellationToken);
             var applications = await _dataProvider.GetApplications(cancellationToken);
             var environments = await _dataProvider.GetEnvironments(cancellationToken);
-            var apiHistory = ConfigurationMapper.ToApi(history, applications, environments);
+            var apiHistory = ConfigurationMapper.ToApi(history.Select(entry => entry.Header).ToList(), applications, environments);
             var response = new HeaderHistoryResponse { History = apiHistory, Page = request.Page, PageSize = request.PageSize };
             return Ok(response);
         }
@@ -131,7 +131,8 @@ public class ConfigurationsController : ControllerBase
             if (jsonErrors.Count > 0)
                 return BadRequest(new { errors = jsonErrors });
 
-            await _dataProvider.InsertConfiguration(ConfigurationMapper.ToDb(header), cancellationToken);
+            // A human save records the user and clears the token and change note of an earlier agent save.
+            await _dataProvider.InsertConfiguration(ConfigurationMapper.ToDb(header), cancellationToken, new SaveOptions { UpdatedBy = User.Identity?.Name });
             _memoryCache.Remove(DependencyGraphService.CacheName);
             await this.AuditLog(header.Id, "Insert", _auditLogHandler.AuditLogConfiguration);
             _logger.LogInformation("Configuration header {HeaderId} inserted", header.Id);
@@ -171,7 +172,7 @@ public class ConfigurationsController : ControllerBase
     {
         try
         {
-            _dataProvider.DeleteConfiguration(id, permanent);
+            _dataProvider.DeleteConfiguration(id, permanent, User.Identity?.Name);
             if (!permanent)
                 await this.AuditLog(id, "Delete", _auditLogHandler.AuditLogConfiguration);
             _logger.LogInformation("Configuration header {HeaderId} deleted", id);

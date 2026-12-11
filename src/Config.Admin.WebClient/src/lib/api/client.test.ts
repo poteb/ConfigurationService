@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setRuntimeConfigForTests } from '#lib/runtime-config.js';
 import { clearSession, resetSessionForTests, setSession } from '#lib/auth/session.svelte.js';
-import { apiFetch } from './client';
+import { apiFetch, putJson } from './client';
 
 const { gotoMock } = vi.hoisted(() => ({ gotoMock: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: gotoMock }));
@@ -92,6 +92,27 @@ describe('apiFetch', () => {
 		}
 	});
 
+	it('maps non-2xx with a refusals array to an http error with messages', async () => {
+		const result = await apiFetch(
+			'x',
+			{},
+			respond(JSON.stringify({ refusals: ['version conflict'] }), { status: 409 })
+		);
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.error.status).toBe(409);
+			expect(result.error.errors).toEqual(['version conflict']);
+			expect(result.error.message).toBe('version conflict');
+		}
+	});
+
+	it('keeps the parsed JSON body of a non-2xx response', async () => {
+		const body = { canApply: false, refusals: ['not found'], changes: [] };
+		const result = await apiFetch('x', {}, respond(JSON.stringify(body), { status: 404 }));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.error.body).toEqual(body);
+	});
+
 	it('maps non-2xx with a non-JSON body to a generic http error', async () => {
 		const result = await apiFetch('x', {}, respond('<html>oops</html>', { status: 500 }));
 		expect(result.ok).toBe(false);
@@ -113,6 +134,29 @@ describe('apiFetch', () => {
 		});
 		expect(result.ok).toBe(false);
 		if (!result.ok) expect(result.error.kind).toBe('network');
+	});
+
+	it('putJson sends PUT with a JSON body', async () => {
+		let seenMethod = '';
+		let seenBody: unknown = null;
+		let seenType: string | null = null;
+		const fetchFn = vi.fn(async (_input: string | URL, init?: RequestInit) => {
+			seenMethod = init?.method ?? '';
+			seenBody = JSON.parse(String(init?.body));
+			seenType = new Headers(init?.headers).get('Content-Type');
+			return new Response('');
+		});
+		vi.stubGlobal('fetch', fetchFn);
+		try {
+			const result = await putJson('Environments/e1/agents-may-write', { value: true });
+			expect(result).toEqual({ ok: true, value: undefined });
+		} finally {
+			vi.unstubAllGlobals();
+		}
+		expect(fetchFn).toHaveBeenCalledOnce();
+		expect(seenMethod).toBe('PUT');
+		expect(seenBody).toEqual({ value: true });
+		expect(seenType).toBe('application/json');
 	});
 
 	it('maps AbortError to an abort error', async () => {

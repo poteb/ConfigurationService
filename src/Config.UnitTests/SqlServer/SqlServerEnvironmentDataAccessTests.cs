@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
@@ -68,6 +69,29 @@ public class SqlServerEnvironmentDataAccessTests
         var result = await _sut.GetEnvironment("Development", CancellationToken.None);
 
         Assert.AreEqual("e1", result.Id);
+    }
+
+    [Test]
+    public async Task GetEnvironments_ReturnsAgentsMayWrite()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('e1', 'Dev', 1), ('e2', 'Prod', 0)");
+
+        var result = await _sut.GetEnvironments(CancellationToken.None);
+
+        Assert.That(result.Single(e => e.Id == "e1").AgentsMayWrite, Is.True);
+        Assert.That(result.Single(e => e.Id == "e2").AgentsMayWrite, Is.False);
+    }
+
+    [Test]
+    public async Task GetEnvironment_ReturnsAgentsMayWrite()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name], [AgentsMayWrite]) VALUES ('e1', 'Dev', 1)");
+
+        var result = await _sut.GetEnvironment("Dev", CancellationToken.None);
+
+        Assert.That(result.AgentsMayWrite, Is.True);
     }
 
     [Test]

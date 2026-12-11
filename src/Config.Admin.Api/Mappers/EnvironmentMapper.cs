@@ -2,6 +2,7 @@
 
 public class EnvironmentMapper
 {
+    /// <summary>Ignores <c>AgentsMayWrite</c>: the flag changes only through its own endpoint.</summary>
     public static DbModel.Environment ToDb(Model.Environment environment)
     {
         return new DbModel.Environment
@@ -16,7 +17,8 @@ public class EnvironmentMapper
         return new Model.Environment
         {
             Id = environment.Id,
-            Name = environment.Name
+            Name = environment.Name,
+            AgentsMayWrite = environment.AgentsMayWrite
         };
     }
 

@@ -10,4 +10,8 @@ public class ConfigurationHeader
     public bool IsActive { get; set; }
     public List<Configuration> Configurations { get; set; } = new();
     public bool IsJsonEncrypted { get; set; }
+    public int Version { get; set; }
+    public string? UpdatedBy { get; set; }
+    public string? UpdatedByToken { get; set; }
+    public string? ChangeNote { get; set; }
 }

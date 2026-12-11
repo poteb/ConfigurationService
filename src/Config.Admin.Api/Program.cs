@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.OpenApi.Models;
 using pote.Config.Admin.Api.Auth;
+using pote.Config.Admin.Api.Mcp;
 using pote.Config.Admin.Api.Services;
 using pote.Config.DataProvider.File;
 using pote.Config.DataProvider.Interfaces;
@@ -98,34 +99,62 @@ builder.Services.AddScoped<IParser, Parser>();
 // decides how requests become claims. Only "Local" is implemented.
 var authSettings = builder.Configuration.GetSection("Auth").Get<AuthSettings>() ?? new AuthSettings();
 builder.Services.AddSingleton(authSettings);
+// MCP rollout switch: on only with Mcp:Enabled and the Local provider (McpGateMiddleware returns 404 otherwise).
+var mcpOptions = builder.Configuration.GetSection("Mcp").Get<McpOptions>() ?? new McpOptions();
+builder.Services.AddSingleton(mcpOptions);
+var mcpOn = mcpOptions.IsOn(authSettings);
+// Fail fast before Build(): tokens need user storage, which only the SqlServer provider has, and the MCP rate limit
+// needs Mcp:RequestsPerMinute >= 1.
+McpServerSetup.EnsureSupportedDataProvider(mcpOn, dataProviderType);
+McpServerSetup.EnsureValidOptions(mcpOn, mcpOptions);
 IAuthProviderSetup authProvider = authSettings.Provider.Equals("Local", StringComparison.OrdinalIgnoreCase)
-    ? new LocalAuthProviderSetup()
+    ? new LocalAuthProviderSetup(mcpOn)
     : throw new InvalidOperationException($"Unknown Auth:Provider '{authSettings.Provider}'. Only 'Local' is supported.");
 builder.Services.AddSingleton(authProvider);
 authProvider.ConfigureServices(builder.Services, builder.Configuration);
-authProvider.ConfigureAuthentication(builder.Services.AddAuthentication(AuthPolicies.SchemeName));
+// Default = policy scheme: "Bearer cpat_…" on /mcp → PersonalAccessToken, everything else → LocalSession.
+authProvider.ConfigureAuthentication(builder.Services.AddAuthentication(AuthPolicies.ForwardSchemeName));
 
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy(AuthPolicies.RealUser, p => p.RequireAuthenticatedUser()
+    // Every REST policy (default and fallback included) authenticates with the Session scheme only,
+    // so a token identity never satisfies a REST endpoint. Agent accepts only a token identity.
+    options.AddPolicy(AuthPolicies.RealUser, p => p.AddAuthenticationSchemes(AuthPolicies.SchemeName)
+        .RequireAuthenticatedUser()
         .RequireAssertion(ctx => !ctx.User.HasClaim(c => c.Type == AuthPolicies.GuestClaim)));
-    options.AddPolicy(AuthPolicies.AdminOnly, p => p.RequireAuthenticatedUser()
+    options.AddPolicy(AuthPolicies.AdminOnly, p => p.AddAuthenticationSchemes(AuthPolicies.SchemeName)
+        .RequireAuthenticatedUser()
         .RequireRole(pote.Config.DbModel.UserRoles.Admin)
         .RequireAssertion(ctx => !ctx.User.HasClaim(c => c.Type == AuthPolicies.GuestClaim)));
-    options.AddPolicy(AuthPolicies.GuestOnly, p => p.RequireAuthenticatedUser()
+    options.AddPolicy(AuthPolicies.GuestOnly, p => p.AddAuthenticationSchemes(AuthPolicies.SchemeName)
+        .RequireAuthenticatedUser()
         .RequireClaim(AuthPolicies.GuestClaim));
+    options.AddPolicy(AuthPolicies.Agent, p => p.AddAuthenticationSchemes(AuthPolicies.TokenSchemeName)
+        .RequireAuthenticatedUser()
+        .RequireClaim(AuthPolicies.TokenIdClaim));
+    // Bare [Authorize] (e.g. logout): any authenticated Session user, as before.
+    options.DefaultPolicy = new AuthorizationPolicyBuilder(AuthPolicies.SchemeName)
+        .RequireAuthenticatedUser()
+        .Build();
     // Endpoints without an explicit attribute require a real (non-guest) user.
     options.FallbackPolicy = options.GetPolicy(AuthPolicies.RealUser);
 });
 
-// Brute-force and resource-exhaustion mitigation on the anonymous auth endpoints.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Brute-force and resource-exhaustion mitigation on the anonymous auth endpoints.
     options.AddPolicy("auth", httpContext => RateLimitPartition.GetFixedWindowLimiter(
         httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // /mcp: per token, or per client IP without a valid token.
+    options.AddPolicy(McpServerSetup.RateLimitPolicy,
+        httpContext => McpServerSetup.RateLimitPartitionFor(httpContext, mcpOptions.RequestsPerMinute));
 });
+
+// Preview and apply of changes: the UI Revert needs them with MCP off too.
+builder.Services.AddConfigurationChanges();
+builder.Services.AddConfigMcp(mcpOn);
 
 builder.Services.Configure<JsonOptions>(options =>
 {
@@ -153,12 +182,19 @@ using (var scope = app.Services.CreateScope())
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.UseCors("allowall");
+// 404 for /mcp and api/tokens* when MCP is off (before CORS and authentication, so also for
+// anonymous requests); 403 for a disallowed Origin on /mcp.
+app.UseMiddleware<McpGateMiddleware>();
+
+// Endpoint CORS: the REST controllers keep the "allowall" policy; /mcp gets no CORS headers.
+app.UseCors();
 
 app.UseAuthentication();
-app.UseAuthorization();
+// After authentication (the mcp policy partitions by token id), before authorization.
 app.UseRateLimiter();
+app.UseAuthorization();
 
-app.MapControllers();
+app.MapControllers().RequireCors("allowall");
+await app.MapConfigMcp(mcpOn);
 
 app.Run();

@@ -6,8 +6,10 @@ export type ApiError = {
 	kind: 'network' | 'abort' | 'http' | 'invalid-json';
 	status?: number;
 	message: string;
-	/** Per-item messages parsed from the API's `errors` array on save failures. */
+	/** Per-item messages parsed from the API's `errors` (or `refusals`) array on failures. */
 	errors?: string[];
+	/** The parsed JSON body of a non-2xx response (for example a revert preview on 409). */
+	body?: unknown;
 };
 
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
@@ -80,17 +82,24 @@ export async function apiFetch<T>(
 			return fail({ kind: 'http', status: 401, message: 'Your session has expired. Please log in again.' });
 		}
 		let errors: string[] | undefined;
+		let body: unknown;
 		let message = `The Admin API returned HTTP ${response.status}`;
 		try {
-			const body = JSON.parse(text) as { errors?: unknown };
-			if (Array.isArray(body.errors)) {
-				errors = body.errors.filter((e): e is string => typeof e === 'string');
+			body = JSON.parse(text);
+			const parsed = body as { errors?: unknown; refusals?: unknown } | null;
+			const list = Array.isArray(parsed?.errors)
+				? parsed.errors
+				: Array.isArray(parsed?.refusals)
+					? parsed.refusals
+					: undefined;
+			if (list) {
+				errors = list.filter((e): e is string => typeof e === 'string');
 				if (errors.length > 0) message = errors.join('\n');
 			}
 		} catch {
 			/* body was not JSON; keep the generic message */
 		}
-		return fail({ kind: 'http', status: response.status, message, errors });
+		return fail({ kind: 'http', status: response.status, message, errors, body });
 	}
 
 	if (response.status === 204 || text.length === 0) {
@@ -111,6 +120,14 @@ export function getJson<T>(path: string, signal?: AbortSignal): Promise<ApiResul
 export function postJson<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> {
 	return apiFetch<T>(path, {
 		method: 'POST',
+		body: body === undefined ? null : JSON.stringify(body),
+		signal
+	});
+}
+
+export function putJson<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> {
+	return apiFetch<T>(path, {
+		method: 'PUT',
 		body: body === undefined ? null : JSON.stringify(body),
 		signal
 	});

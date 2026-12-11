@@ -65,6 +65,33 @@ public class EnvironmentsController : ControllerBase
         }
     }
 
+    [HttpPut("{id}/agents-may-write")]
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
+    public async Task<ActionResult> SetAgentsMayWrite(string id, [FromBody] AgentsMayWriteRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var callerIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var username = User.Identity?.IsAuthenticated == true ? User.Identity.Name : null;
+            var content = request.Value ? "on" : "off";
+
+            // The audit row is written in the same transaction as the flag: both commit or neither.
+            var found = await _dataProvider.SetAgentsMayWrite(id, request.Value,
+                (conn, tx, _) => _auditLogHandler.AuditLogInTransaction(conn, tx, "Environment", id, callerIp, username, null, "AgentsMayWriteChanged", content),
+                cancellationToken);
+            if (!found) return NotFound();
+
+            _logger.LogInformation("Environment {EnvironmentId} \"Agents may write\" set {Value}", id, content);
+            return Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set \"Agents may write\" on environment {EnvironmentId}", id);
+            // A fixed text: the exception message can hold database details.
+            return Problem("Failed to change \"Agents may write\".");
+        }
+    }
+
     [HttpDelete]
     public async Task<ActionResult> Delete(string id, CancellationToken cancellationToken)
     {

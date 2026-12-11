@@ -64,6 +64,13 @@ Both APIs must point to the same database (`SqlServer:ConnectionString`) and use
 - Auth code lives in `src/Config.Admin.Api/Auth/` behind the pluggable `IAuthProviderSetup` seam. Claims contract: `name`, `role` (`Admin`|`User`), `guest`.
 - Bootstrap: empty `Users` table seeds `guest`/`guest`, which can only create the first admin and is hard-deleted on the first real login.
 
+### MCP endpoint for AI agents
+- Config.Admin.Api hosts `/mcp` (Streamable HTTP, `ModelContextProtocol.AspNetCore`, stateless) — code in `src/Config.Admin.Api/Mcp/` (tools in `Mcp/Tools/`), preview/apply/revert logic in `src/Config.Admin.Api/Changes/`. Spec: `docs/plans/2026-12-09-mcp-server-agents-design.md`.
+- Rollout switch `Mcp:Enabled` (default `false`); MCP is on only with `Auth:Provider=Local` and the SqlServer provider. Off → `McpGateMiddleware` answers 404 for `/mcp` and `api/tokens*`.
+- Agents authenticate with Personal Access Tokens (`cpat_…`, SHA-256 hash stored), valid only on `/mcp`; a Local-provider feature only (ADR-0006).
+- SQL Server `CreateScripts` 20–23 add the token table, `Environments.AgentsMayWrite`, the header `Version`/author columns and `AuditLog.TokenName`.
+- Integration tests (test host + C# MCP client over SQLite) live in `src/Config.UnitTests/Mcp/`; the change-flow unit tests in `src/Config.UnitTests/Changes/`.
+
 ### Middleware (client-side NuGet packages)
 Located in `src/Config.Middleware/`:
 - **Config.Middleware.Net** — Multi-framework (net6.0–net10.0) extension on `IConfigurationBuilder`

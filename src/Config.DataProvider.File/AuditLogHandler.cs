@@ -1,3 +1,4 @@
+using System.Data.Common;
 using pote.Config.DataProvider.Interfaces;
 
 namespace pote.Config.DataProvider.File;
@@ -46,6 +47,23 @@ public class AuditLogHandler : IAuditLogHandler
         // The file provider has no user store (see UserDataAccess), but user audit events
         // are harmless to record; reuse the settings audit directory.
         return _fileHandler.AuditLogSettings($"User {entityId}{Environment.NewLine}{Format(callerIp, username, action, content)}");
+    }
+
+    /// <summary>The file provider has no TokenName column; the token name is ignored.</summary>
+    public Task AuditLogConfiguration(string id, string callerIp, string? username, string action, string content, string? tokenName)
+    {
+        return AuditLogConfiguration(id, callerIp, username, action, content);
+    }
+
+    public Task AuditLogToken(string tokenId, string callerIp, string? username, string action, string content)
+    {
+        // Like user events, token events reuse the settings audit directory.
+        return _fileHandler.AuditLogSettings($"PersonalAccessToken {tokenId}{Environment.NewLine}{Format(callerIp, username, action, content)}");
+    }
+
+    public Task AuditLogInTransaction(DbConnection connection, DbTransaction transaction, string entityType, string entityId, string callerIp, string? username, string? tokenName, string action, string content)
+    {
+        throw new NotSupportedException("The file data provider has no transactions.");
     }
 
     private static string Format(string callerIp, string? username, string action, string content)

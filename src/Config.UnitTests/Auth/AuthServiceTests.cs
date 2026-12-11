@@ -154,14 +154,68 @@ public class AuthServiceTests
         _users.ConsumeReset("tok", Arg.Any<CancellationToken>())
             .Returns(new PasswordReset { UserId = user.Id, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
         _users.GetUserById(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.ResetPasswordAndRevokeCredentials(user.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
 
         var result = await _sut.Redeem("tok", ValidPassword, CancellationToken.None);
 
         Assert.IsNotNull(result);
         Assert.AreEqual("anna", result!.Username);
-        await _users.Received(1).UpdatePasswordHash(user.Id, Arg.Any<string>(), Arg.Is((string?)null), Arg.Any<CancellationToken>());
-        await _users.Received(1).DeleteSessionsForUser(user.Id, Arg.Any<CancellationToken>());
+        // The new password, Sessions and Personal Access Tokens change together, in one transaction.
+        await _users.Received(1).ResetPasswordAndRevokeCredentials(user.Id, Arg.Is<string>(h => !string.IsNullOrEmpty(h) && h != user.PasswordHash), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().UpdatePasswordHash(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().DeleteSessionsForUser(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await _users.Received(1).InsertSession(Arg.Any<Session>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Redeem_ValidReset_RevokesCredentialsBeforeTheNewSession()
+    {
+        var user = MakeUser("anna", "OldPassword1!xxxx");
+        _users.ConsumeInvite("tok", Arg.Any<CancellationToken>()).Returns((UserInvite?)null);
+        _users.ConsumeReset("tok", Arg.Any<CancellationToken>())
+            .Returns(new PasswordReset { UserId = user.Id, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
+        _users.GetUserById(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.ResetPasswordAndRevokeCredentials(user.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        await _sut.Redeem("tok", ValidPassword, CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            _users.ResetPasswordAndRevokeCredentials(user.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+            _users.InsertSession(Arg.Any<Session>(), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Test]
+    public async Task Redeem_ResetFails_NoSession()
+    {
+        var user = MakeUser("anna", "OldPassword1!xxxx");
+        _users.ConsumeInvite("tok", Arg.Any<CancellationToken>()).Returns((UserInvite?)null);
+        _users.ConsumeReset("tok", Arg.Any<CancellationToken>())
+            .Returns(new PasswordReset { UserId = user.Id, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
+        _users.GetUserById(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.ResetPasswordAndRevokeCredentials(user.Id, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<bool>(new InvalidOperationException("db")));
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _sut.Redeem("tok", ValidPassword, CancellationToken.None));
+
+        await _users.DidNotReceive().InsertSession(Arg.Any<Session>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Redeem_ResetUserRowGone_ReturnsNull_NoSession()
+    {
+        var user = MakeUser("anna", "OldPassword1!xxxx");
+        _users.ConsumeInvite("tok", Arg.Any<CancellationToken>()).Returns((UserInvite?)null);
+        _users.ConsumeReset("tok", Arg.Any<CancellationToken>())
+            .Returns(new PasswordReset { UserId = user.Id, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
+        _users.GetUserById(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.ResetPasswordAndRevokeCredentials(user.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await _sut.Redeem("tok", ValidPassword, CancellationToken.None);
+
+        Assert.IsNull(result);
+        await _users.DidNotReceive().InsertSession(Arg.Any<Session>(), Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -176,6 +230,7 @@ public class AuthServiceTests
 
         Assert.IsNull(result);
         await _users.DidNotReceive().UpdatePasswordHash(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().ResetPasswordAndRevokeCredentials(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -204,6 +259,20 @@ public class AuthServiceTests
         // Guarded by the current hash so concurrent changes cannot both win.
         await _users.Received(1).UpdatePasswordHash(user.Id, Arg.Any<string>(), Arg.Is(user.PasswordHash), Arg.Any<CancellationToken>());
         await _users.Received(1).DeleteOtherSessionsForUser(user.Id, "keep-token", Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ChangePassword_KeepsPersonalAccessTokens()
+    {
+        var user = MakeUser("anna", ValidPassword);
+        _users.GetUserById(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.UpdatePasswordHash(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        var ok = await _sut.ChangePassword(user.Id, ValidPassword, "NewPassword1!xxxx", "keep-token", CancellationToken.None);
+
+        Assert.IsTrue(ok);
+        await _users.DidNotReceive().ResetPasswordAndRevokeCredentials(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().DeleteTokensForUser(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Test]

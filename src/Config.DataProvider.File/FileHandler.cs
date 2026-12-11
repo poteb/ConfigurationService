@@ -47,7 +47,10 @@ public class FileHandler : IFileHandler
         var historyDir = Path.Combine(_configurationRootDir, id, "history");
         if (!Directory.Exists(historyDir))
             return new List<string>();
-        var files = Directory.GetFiles(historyDir).OrderBy(f => f).Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var all = Directory.GetFiles(historyDir).OrderBy(f => f).ToList();
+        // 64-bit offset: a large page number cannot overflow; past the end gives an empty page.
+        var offset = Math.Max(0L, ((long)page - 1) * pageSize);
+        var files = offset >= all.Count ? new List<string>() : all.Skip((int)offset).Take(pageSize).ToList();
         var result = new List<string>();
         foreach (var file in files)
             result.Add(await System.IO.File.ReadAllTextAsync(file, cancellationToken));

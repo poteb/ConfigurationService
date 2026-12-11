@@ -82,9 +82,53 @@ export function makeFixtures() {
 		/** When set, POST Configurations fails with these error messages. */
 		saveErrors: null as string[] | null,
 		/** Users created via guest first-user or invite redemption. */
-		createdUsers: [] as unknown[]
+		createdUsers: [] as unknown[],
+		/** `mcpEnabled` in GET api/auth/provider (shows the Access tokens page). */
+		mcpEnabled: false,
+		/** The session user's own Personal Access Tokens (GET api/tokens). */
+		tokens: [] as MockToken[],
+		/** Other users' tokens, shown in GET api/tokens/all next to the own ones. */
+		otherUsersTokens: [] as MockAdminToken[],
+		/** Token values the mock API has returned, in order. */
+		issuedTokenValues: [] as string[],
+		/** GET Environments. */
+		environments: [{ id: 'env-1', name: 'Test', agentsMayWrite: false }] as MockEnvironment[],
+		/** Bodies of PUT Environments/{id}/agents-may-write, with the id. */
+		agentsMayWriteRequests: [] as { id: string; body: unknown }[],
+		/** GET Configurations/{id}/revisions (any id); null answers 404. */
+		revisions: null as MockRevisions | null,
+		/** How many times GET Configurations/{id}/revisions was called. */
+		revisionsRequests: 0,
+		/** POST Configurations/{id}/revert/preview answer. */
+		revertPreview: { status: 200, body: {} as unknown },
+		/** Bodies of POST Configurations/{id}/revert/preview, with the id. */
+		revertPreviewRequests: [] as { id: string; body: unknown }[],
+		/** POST Configurations/revert/apply answer. */
+		revertApply: { status: 200, body: { version: 5 } as unknown },
+		/** Bodies of POST Configurations/revert/apply. */
+		revertApplyRequests: [] as unknown[]
 	};
 }
+
+export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean };
+
+export type MockRevisions = {
+	current: { version: number; updatedUtc: string; updatedBy: string; changeNote: string | null };
+	entries: { historyId: number; replacedUtc: string; updatedBy: string; changeNote: string | null }[];
+};
+
+export type MockToken = {
+	id: string;
+	name: string;
+	scope: string;
+	createdUtc: string;
+	expiresUtc: string;
+	lastUsedUtc: string | null;
+};
+
+export type MockAdminToken = { id: string; name: string; owner: string; lastUsedUtc: string | null };
+
+const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 export type Fixtures = ReturnType<typeof makeFixtures>;
 
@@ -126,14 +170,70 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 				status: 204,
 				headers: {
 					'Access-Control-Allow-Origin': '*',
-					'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+					'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
 					'Access-Control-Allow-Headers': '*'
 				}
 			});
 		}
 
 		// Auth endpoints
-		if (path === '/api/auth/provider') return json({ type: 'local' });
+		if (path === '/api/auth/provider')
+			return json({ type: 'local', mcpEnabled: fixtures.mcpEnabled });
+
+		// Personal Access Tokens (owner is the seeded session user, "anna").
+		if (path === '/api/tokens' && method === 'GET') return json(fixtures.tokens);
+		if (path === '/api/tokens/all' && method === 'GET')
+			return json([
+				...fixtures.tokens.map((t) => ({
+					id: t.id,
+					name: t.name,
+					owner: 'anna',
+					lastUsedUtc: t.lastUsedUtc
+				})),
+				...fixtures.otherUsersTokens
+			]);
+		if (path === '/api/tokens' && method === 'POST') {
+			const body = route.request().postDataJSON() as {
+				name: string;
+				scope: string;
+				expiresInDays: number;
+			};
+			if (fixtures.tokens.some((t) => t.name.toLowerCase() === body.name.toLowerCase()))
+				return json({ errors: ['A token with this name already exists.'] }, 409);
+			const id = `tok-${fixtures.tokens.length + 1}-${Date.now()}`;
+			const token: MockToken = {
+				id,
+				name: body.name,
+				scope: body.scope,
+				createdUtc: new Date().toISOString(),
+				expiresUtc: daysFromNow(body.expiresInDays),
+				lastUsedUtc: null
+			};
+			fixtures.tokens.push(token);
+			const value = `cpat_created_${fixtures.issuedTokenValues.length + 1}`;
+			fixtures.issuedTokenValues.push(value);
+			return json({ id, name: token.name, scope: token.scope, expiresUtc: token.expiresUtc, token: value });
+		}
+		const regenMatch = /^\/api\/tokens\/([^/]+)\/regenerate$/.exec(path);
+		if (regenMatch && method === 'POST') {
+			const token = fixtures.tokens.find((t) => t.id === regenMatch[1]);
+			if (!token) return json({}, 404);
+			const body = route.request().postDataJSON() as { expiresInDays: number };
+			token.expiresUtc = daysFromNow(body.expiresInDays);
+			const value = `cpat_regenerated_${fixtures.issuedTokenValues.length + 1}`;
+			fixtures.issuedTokenValues.push(value);
+			return json({ expiresUtc: token.expiresUtc, token: value });
+		}
+		const tokenMatch = /^\/api\/tokens\/([^/]+)$/.exec(path);
+		if (tokenMatch && method === 'DELETE') {
+			const id = tokenMatch[1];
+			const before = fixtures.tokens.length + fixtures.otherUsersTokens.length;
+			fixtures.tokens = fixtures.tokens.filter((t) => t.id !== id);
+			fixtures.otherUsersTokens = fixtures.otherUsersTokens.filter((t) => t.id !== id);
+			const after = fixtures.tokens.length + fixtures.otherUsersTokens.length;
+			return before === after ? json({}, 404) : json({});
+		}
+
 		if (path === '/api/auth/login' && method === 'POST') {
 			const body = route.request().postDataJSON() as { username: string; password: string };
 			if (body.username === 'guest' && body.password === 'guest')
@@ -166,6 +266,23 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		if (path === '/Configurations/headerhistory' && method === 'POST')
 			return json({ headers: [] });
 		if (path === '/Configurations/history' && method === 'POST') return json({ history: [] });
+		if (path === '/Configurations/revert/apply' && method === 'POST') {
+			fixtures.revertApplyRequests.push(route.request().postDataJSON());
+			return json(fixtures.revertApply.body, fixtures.revertApply.status);
+		}
+		const revisionsMatch = /^\/Configurations\/([^/]+)\/revisions$/.exec(path);
+		if (revisionsMatch && method === 'GET') {
+			fixtures.revisionsRequests++;
+			return fixtures.revisions ? json(fixtures.revisions) : json({}, 404);
+		}
+		const previewMatch = /^\/Configurations\/([^/]+)\/revert\/preview$/.exec(path);
+		if (previewMatch && method === 'POST') {
+			fixtures.revertPreviewRequests.push({
+				id: previewMatch[1],
+				body: route.request().postDataJSON()
+			});
+			return json(fixtures.revertPreview.body, fixtures.revertPreview.status);
+		}
 		const configMatch = /^\/Configurations\/([^/]+)$/.exec(path);
 		if (configMatch && method === 'GET') {
 			const found = fixtures.configurations.find((c) => c.id === configMatch[1]);
@@ -185,7 +302,22 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		}
 
 		if (path === '/Applications') return json({ applications: [{ id: 'app-1', name: 'DemoApp' }] });
-		if (path === '/Environments') return json({ environments: [{ id: 'env-1', name: 'Test' }] });
+		if (path === '/Environments' && method === 'GET')
+			return json({ environments: fixtures.environments });
+		if (path === '/Environments') return json({});
+		const agentsMatch = /^\/Environments\/([^/]+)\/agents-may-write$/.exec(path);
+		if (agentsMatch && method === 'PUT') {
+			const body = route.request().postDataJSON() as { value: boolean };
+			fixtures.agentsMayWriteRequests.push({ id: agentsMatch[1], body });
+			const env = fixtures.environments.find((e) => e.id === agentsMatch[1]);
+			if (!env) return json({}, 404);
+			env.agentsMayWrite = body.value;
+			return route.fulfill({
+				status: 200,
+				headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+				body: ''
+			});
+		}
 		if (path === '/Settings' && method === 'GET')
 			return json({ settings: { encryptAllJson: false } });
 		if (path === '/Settings' && method === 'POST') return json({});

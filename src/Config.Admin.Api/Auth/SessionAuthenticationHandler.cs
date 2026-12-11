@@ -9,6 +9,7 @@ namespace pote.Config.Admin.Api.Auth;
 /// <summary>
 /// Validates opaque bearer tokens against the Sessions table (joined to the live
 /// user row, so role changes and deletions take effect on the next request).
+/// A <c>cpat_</c> value (Personal Access Token) gets no result.
 /// </summary>
 public class SessionAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
@@ -23,12 +24,12 @@ public class SessionAuthenticationHandler : AuthenticationHandler<Authentication
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var header = Request.Headers.Authorization.ToString();
-        if (string.IsNullOrEmpty(header) || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        var token = BearerToken.Read(Request);
+        if (token == null)
             return AuthenticateResult.NoResult();
-
-        var token = header["Bearer ".Length..].Trim();
-        if (token.Length == 0)
+        // A Personal Access Token never establishes a Session identity and causes no lookup
+        // (so no LastUsedUtc update) on REST routes, anonymous ones included.
+        if (TokenFormat.LooksLikeToken(token))
             return AuthenticateResult.NoResult();
 
         var sessionUser = await _users.GetSessionUser(token, Context.RequestAborted);
@@ -40,7 +41,7 @@ public class SessionAuthenticationHandler : AuthenticationHandler<Authentication
             new(ClaimTypes.Name, sessionUser.Username),
             new(ClaimTypes.Role, sessionUser.Role),
             new(AuthPolicies.UserIdClaim, sessionUser.UserId.ToString()),
-            new("sessionToken", token)
+            new(AuthPolicies.SessionTokenClaim, token)
         };
         if (sessionUser.IsGuest)
             claims.Add(new Claim(AuthPolicies.GuestClaim, "true"));

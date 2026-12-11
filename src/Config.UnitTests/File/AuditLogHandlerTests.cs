@@ -47,6 +47,30 @@ public class AuditLogHandlerTests
     }
 
     [Test]
+    public async Task AuditLogConfiguration_WithTokenName_IgnoresTokenName()
+    {
+        await _sut.AuditLogConfiguration("id1", "10.0.0.1", "jdoe", "Insert", "payload", "laptop-claude");
+
+        await _fileHandler.Received(1).AuditLogConfiguration("id1",
+            Arg.Is<string>(s => s.Contains("10.0.0.1 jdoe Insert" + Environment.NewLine + "payload") && !s.Contains("laptop-claude")));
+    }
+
+    [Test]
+    public async Task AuditLogToken_DelegatesToSettingsAudit()
+    {
+        await _sut.AuditLogToken("00000000-0000-0000-0000-000000000002", "10.0.0.1", "jdoe", "TokenCreated", "laptop-claude");
+
+        await _fileHandler.Received(1).AuditLogSettings(
+            Arg.Is<string>(s => s.Contains("PersonalAccessToken 00000000-0000-0000-0000-000000000002") && s.Contains("TokenCreated") && s.Contains("jdoe")));
+    }
+
+    [Test]
+    public void AuditLogInTransaction_NotSupported()
+    {
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.AuditLogInTransaction(null!, null!, "Environment", "e1", "ip", "u", null, "AgentsMayWriteChanged", "on"));
+    }
+
+    [Test]
     public async Task AuditLogUser_DelegatesToSettingsAudit()
     {
         await _sut.AuditLogUser("00000000-0000-0000-0000-000000000001", "10.0.0.1", "admin1", "UserCreated", "anna");

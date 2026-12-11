@@ -13,6 +13,15 @@ public class SecretDataAccess : ISecretDataAccess
         _connectionFactory = connectionFactory;
     }
 
+    public async Task<List<string>> GetSecretNames(CancellationToken cancellationToken)
+    {
+        // Header names only: no secret value is read, so nothing is decrypted.
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        var names = await conn.QueryAsync<string>(new CommandDefinition(
+            "SELECT [Name] FROM [SecretHeaders] WHERE [Deleted] = 0 ORDER BY [Name]", cancellationToken: cancellationToken));
+        return names.ToList();
+    }
+
     public async Task<Secret> GetSecret(string name, string applicationId, string environmentId, CancellationToken cancellationToken)
     {
         const string query = """

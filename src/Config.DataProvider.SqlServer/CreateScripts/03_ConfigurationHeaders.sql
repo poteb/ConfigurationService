@@ -6,5 +6,9 @@ CREATE TABLE [dbo].[ConfigurationHeaders] (
     [Deleted]         BIT           NOT NULL DEFAULT 0,
     [IsActive]        BIT           NOT NULL DEFAULT 0,
     [IsJsonEncrypted] BIT           NOT NULL DEFAULT 0,
+    [Version]         INT           NOT NULL CONSTRAINT [DF_ConfigurationHeaders_Version] DEFAULT 0,
+    [UpdatedBy]       NVARCHAR(100) NULL,
+    [UpdatedByToken]  NVARCHAR(50)  NULL,
+    [ChangeNote]      NVARCHAR(200) NULL,
     CONSTRAINT [PK_ConfigurationHeaders] PRIMARY KEY CLUSTERED ([Id])
 );

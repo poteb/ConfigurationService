@@ -11,6 +11,8 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **$refs** — Secret reference syntax `$refs:SecretName#` inside configuration JSON. Never resolved server-side; the literal string passes through to the client, where the middleware's `ISecretResolver` fetches the value from Config.Api's `/Secrets` endpoint on first use (lazy, cached per process).
 - **Base convention** — A property named `base`/`Base` inside an object: its resolved value replaces the parent object entirely.
 - **Soft delete** — Default deletion: the entity is flagged deleted but recoverable. Contrast **permanent delete**, an explicit opt-in.
+- **Proposed Change** — A create, update or revert of a Configuration Header that has been previewed but not applied. Avoid: draft, pending edit.
+- **Revert** — A forward change that sets a Header's content back to the content of one earlier history entry. History is never deleted or rewritten. Avoid: rollback, undo.
 - **Unhandled application / environment** — An application or environment not covered by any active section of a header. Shown on the editor as a coverage gap.
 - **Test** — Resolving one section's JSON through the parser for one Application × Environment combination. A section's test runs all combinations; a header's test runs all its sections.
 - **Usage** — An occurrence of a configuration referencing an entity (configuration, application, or environment), derived from the dependency graph. Always loaded on demand.
@@ -26,4 +28,5 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **Reset Link** — The same mechanism as an invite, but targeting an existing real user who needs a new password. Avoid: forgot-password flow.
 - **Redemption** — Consuming an invite or reset link: the holder sets a password and is logged in.
 - **Session** — A revocable grant of admin-page access created by logging in. Expires after a fixed lifetime; deleting it ends access immediately. Avoid: JWT, bearer token (implementation terms).
+- **Personal Access Token** — A revocable, expiring credential that lets an agent act as one Real User through the MCP endpoint. Avoid: API key, session, PAT.
 - **Auth Provider** — The pluggable source of identity for the admin page. `Local` (database users) is the first; OIDC-based providers (ADFS, IdentityServer, Entra) can be added later.

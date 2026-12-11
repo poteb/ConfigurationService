@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using Dapper;
 using Microsoft.Data.Sqlite;
 using pote.Config.DataProvider.SqlServer;
 
@@ -19,6 +20,15 @@ namespace pote.Config.UnitTests.SqlServer;
 public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
 {
     private readonly SqliteConnection _sharedConnection;
+
+    static InMemorySqlConnectionFactory()
+    {
+        // SQLite stores Guid ids as TEXT; Dapper does not map TEXT to Guid by itself.
+        // Test-only: SQL Server maps UNIQUEIDENTIFIER natively.
+        SqlMapper.RemoveTypeMap(typeof(Guid));
+        SqlMapper.RemoveTypeMap(typeof(Guid?));
+        SqlMapper.AddTypeHandler(new GuidAsTextTypeHandler());
+    }
 
     public InMemorySqlConnectionFactory() : base("not-used")
     {
@@ -43,7 +53,8 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
         cmd.CommandText = """
             CREATE TABLE [Environments] (
                 [Id] TEXT PRIMARY KEY,
-                [Name] TEXT NOT NULL
+                [Name] TEXT NOT NULL,
+                [AgentsMayWrite] INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE [Applications] (
@@ -58,7 +69,11 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
                 [UpdateUtc] TEXT NOT NULL DEFAULT (datetime('now')),
                 [Deleted] INTEGER NOT NULL DEFAULT 0,
                 [IsActive] INTEGER NOT NULL DEFAULT 1,
-                [IsJsonEncrypted] INTEGER NOT NULL DEFAULT 0
+                [IsJsonEncrypted] INTEGER NOT NULL DEFAULT 0,
+                [Version] INTEGER NOT NULL DEFAULT 0,
+                [UpdatedBy] TEXT NULL,
+                [UpdatedByToken] TEXT NULL,
+                [ChangeNote] TEXT NULL
             );
 
             CREATE TABLE [Configurations] (
@@ -134,6 +149,7 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
                 [Content] TEXT NOT NULL,
                 [Username] TEXT NULL,
                 [Action] TEXT NULL,
+                [TokenName] TEXT NULL,
                 [CreatedUtc] TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
@@ -144,6 +160,54 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
                 [CreatedUtc] TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY ([HeaderId]) REFERENCES [ConfigurationHeaders]([Id])
             );
+
+            CREATE TABLE [Users] (
+                [Id] TEXT PRIMARY KEY,
+                [Username] TEXT NOT NULL COLLATE NOCASE,
+                [PasswordHash] TEXT NOT NULL,
+                [Role] TEXT NOT NULL CHECK ([Role] IN ('Admin', 'User')),
+                [IsGuest] INTEGER NOT NULL DEFAULT 0,
+                [Deleted] INTEGER NOT NULL DEFAULT 0,
+                [CreatedUtc] TEXT NOT NULL DEFAULT (datetime('now')),
+                [LastLoginUtc] TEXT NULL
+            );
+            CREATE UNIQUE INDEX [UX_Users_Username] ON [Users]([Username]);
+
+            CREATE TABLE [PasswordResets] (
+                [Id] TEXT NOT NULL,
+                [Token] TEXT PRIMARY KEY,
+                [UserId] TEXT NOT NULL,
+                [ExpiresUtc] TEXT NOT NULL,
+                FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX [UX_PasswordResets_UserId] ON [PasswordResets]([UserId]);
+            CREATE INDEX [IX_PasswordResets_ExpiresUtc] ON [PasswordResets]([ExpiresUtc]);
+
+            CREATE TABLE [Sessions] (
+                [Token] TEXT PRIMARY KEY,
+                [UserId] TEXT NOT NULL,
+                [CreatedUtc] TEXT NOT NULL DEFAULT (datetime('now')),
+                [ExpiresUtc] TEXT NOT NULL,
+                FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
+            );
+            CREATE INDEX [IX_Sessions_UserId] ON [Sessions]([UserId]);
+            CREATE INDEX [IX_Sessions_ExpiresUtc] ON [Sessions]([ExpiresUtc]);
+
+            CREATE TABLE [PersonalAccessTokens] (
+                [Id] TEXT PRIMARY KEY,
+                [UserId] TEXT NOT NULL,
+                [Name] TEXT NOT NULL,
+                [TokenHash] BLOB NOT NULL,
+                [Scope] TEXT NOT NULL CHECK ([Scope] IN ('read', 'read+write')),
+                [CreatedUtc] TEXT NOT NULL DEFAULT (datetime('now')),
+                [ExpiresUtc] TEXT NOT NULL,
+                [LastUsedUtc] TEXT NULL,
+                UNIQUE ([UserId], [Name] COLLATE NOCASE),
+                UNIQUE ([TokenHash]),
+                FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
+            );
+            CREATE INDEX [IX_PersonalAccessTokens_UserId] ON [PersonalAccessTokens]([UserId]);
+            CREATE INDEX [IX_PersonalAccessTokens_ExpiresUtc] ON [PersonalAccessTokens]([ExpiresUtc]);
             """;
         cmd.ExecuteNonQuery();
     }
@@ -151,6 +215,26 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
     public void Dispose()
     {
         _sharedConnection.Dispose();
+    }
+
+    /// <summary>
+    /// Reads Guid ids stored as TEXT and writes Guid parameters as TEXT.
+    /// </summary>
+    private class GuidAsTextTypeHandler : SqlMapper.TypeHandler<Guid>
+    {
+        public override void SetValue(IDbDataParameter parameter, Guid value)
+        {
+            parameter.DbType = DbType.String;
+            parameter.Value = value.ToString();
+        }
+
+        public override Guid Parse(object value) => value switch
+        {
+            Guid g => g,
+            string s => Guid.Parse(s),
+            byte[] b => new Guid(b),
+            _ => Guid.Parse(value.ToString()!)
+        };
     }
 
     /// <summary>
