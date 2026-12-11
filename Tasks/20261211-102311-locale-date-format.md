@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -30,5 +30,12 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
 
 - Human plan review (Paw, 2026-12-11), quoted: plan "Approve"; proof "B: remove the comma".
   - Proof change (Paw, 2026-12-11): da-DK stays `dd.mm.yyyy hh.mm.ss`; the formatter removes the comma separator between the date part and the time part in all languages (with `formatToParts`, only the literal between the two parts, not a blind replace). The en-US part of the proof changed from `M/D/YY, h:mm:ss AM/PM` to `M/D/YY h:mm:ss AM/PM`. Plan acceptance criteria updated.
+- Implementation (2026-12-11): plan steps 1-4 done and committed; step 5 e2e spec `e2e/date-format.spec.ts` written and committed but NOT run yet.
+  - `npm run check`: 0 errors (2 old warnings in files this task does not touch). `npm test`: 15 files, 129 tests passed. (A first run at the same time as `check` gave 5 environment errors; the run after it was clean.)
+  - Finding: in Node 22, `formatToParts` gives U+202F before AM/PM, but `format` gives a plain space (Chromium 151: a plain space in both). So `formatInstant` keeps the `format` text and uses the parts only for the separator offsets.
+  - e2e: port 5071 had recent connections from another worktree, and `playwright.config.ts` reuses an existing server. So the run used a local, uncommitted config on port 5181 (`playwright.dark51.config.ts`, not committed). The run did not finish: the machine ran out of commit memory ("The paging file is too small"), bash could not fork, and `taskkill` timed out. The Vite dev server of this run (port 5181, PID 9848) is still running and could not be stopped.
+- Workflow feedback:
+  - e2e step: `playwright.config.ts` has `reuseExistingServer: true` on the fixed port 5071, so parallel agents in other worktrees can test each other's code. Proposed change: an e2e port per worktree (env var for the port and `baseURL`), or `reuseExistingServer: !process.env.CI && !process.env.E2E_OWN_SERVER`.
 
 ## Questions
+- Roadblock (technical), step: df-feature *After the plan* step 2 (self-review, local proof). Branch: `feature/DARK-51-locale-date-format`. The machine is out of memory (paging file too small, fork fails, `taskkill` times out). Please free memory (close browsers or agents, or restart), and stop PID 9848 (my Vite server on port 5181) if it still runs. Then resume me: I run the e2e (Proof 2), the grep (Proof 1), the build, and continue to the PR.
