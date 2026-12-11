@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	claudeMcpAddCommand,
 	isExpired,
-	lastUsedLabel,
 	validateExpiryDays,
 	validateTokenName
 } from './tokens';
@@ -26,19 +25,6 @@ describe('isExpired', () => {
 
 	it('treats an unparseable date as expired', () => {
 		expect(isExpired('not a date', now)).toBe(true);
-	});
-});
-
-describe('lastUsedLabel', () => {
-	it('is "never" when null or missing', () => {
-		expect(lastUsedLabel(null)).toBe('never');
-		expect(lastUsedLabel(undefined)).toBe('never');
-	});
-
-	it('formats a timestamp', () => {
-		expect(lastUsedLabel('2026-12-01T10:00:00Z')).toBe(
-			new Date('2026-12-01T10:00:00Z').toLocaleString()
-		);
 	});
 });
 

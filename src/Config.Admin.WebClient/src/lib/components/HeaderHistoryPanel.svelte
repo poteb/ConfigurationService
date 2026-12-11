@@ -4,10 +4,10 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { authorLabel } from '#lib/revert/preview.js';
-	import { formatUtc } from '#lib/tokens/tokens.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { untrack } from 'svelte';
+	import DateTime from './DateTime.svelte';
 	import RevertDialog from './dialogs/RevertDialog.svelte';
 
 	/*
@@ -109,7 +109,7 @@
 						{#if current}
 							<Table.Row data-testid="revision-current">
 								<Table.Cell class="font-medium">Current</Table.Cell>
-								<Table.Cell>{current.updatedUtc ? formatUtc(current.updatedUtc) : '—'}</Table.Cell>
+								<Table.Cell><DateTime value={current.updatedUtc} /></Table.Cell>
 								<Table.Cell>{authorLabel(current.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{current.changeNote ?? ''}</Table.Cell>
 								<Table.Cell class="text-muted-foreground">Version {current.version ?? 0}</Table.Cell>
@@ -118,7 +118,7 @@
 						{#each entries as entry (entry.historyId)}
 							<Table.Row data-testid="revision-entry">
 								<Table.Cell class="text-muted-foreground">Replaced</Table.Cell>
-								<Table.Cell>{entry.replacedUtc ? formatUtc(entry.replacedUtc) : '—'}</Table.Cell>
+								<Table.Cell><DateTime value={entry.replacedUtc} /></Table.Cell>
 								<Table.Cell>{authorLabel(entry.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{entry.changeNote ?? ''}</Table.Cell>
 								<Table.Cell>
