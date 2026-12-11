@@ -1,0 +1,206 @@
+# Locale date format — plan (light mode)
+
+Date: 2026-12-11
+Jira: DARK-51 (Minor). Branch: `feature/DARK-51-locale-date-format` (from `origin/main` at `4b8da30`, PR #220 merged).
+Docket: `Tasks/20261211-102311-locale-date-format.md`.
+
+## Short spec
+
+### Goal
+
+Every date and time that the Admin WebClient shows uses one shared formatter. The formatter
+follows the browser locale (`navigator.languages`) and the local time zone, with one style:
+`Intl.DateTimeFormat(navigator.languages, { dateStyle: 'short', timeStyle: 'medium' })`
+(date + time with seconds). A tooltip (`title`) on each shown date gives the full UTC ISO
+value. The user never sees a raw ISO/UTC string.
+
+### Scope
+
+- A new module `src/lib/format/dateTime.ts` with the formatter, the backend-timestamp
+  parser and the tooltip value, plus a small component `src/lib/components/DateTime.svelte`
+  that renders `<time datetime=… title=…>…</time>`.
+- All current date output moves to it:
+
+  | Place | Today | Value |
+  |---|---|---|
+  | `lib/components/HeaderEditorPage.svelte` ("Created:", configurations and secrets editor) | `new Date(x).toLocaleString()` | `header.createdUtc` |
+  | `lib/components/HeaderHistoryPanel.svelte` (Version history, Time column) | `formatUtc` | `current.updatedUtc`, `entry.replacedUtc` |
+  | `lib/components/dialogs/RevertDialog.svelte` (description and success toast) | `formatUtc` | `target.replacedUtc` |
+  | `lib/components/SectionHistoryPanel.svelte` (section History accordion) | `new Date(x).toLocaleString()` | `entry.createdUtc` |
+  | `routes/users/+page.svelte` (Last login, Created, invite Expires) | local `formatDate` with `toLocaleString()` | `lastLoginUtc`, `createdUtc`, `expiresUtc` |
+  | `routes/access-tokens/+page.svelte` (Expires, Last used on both tabs) | `formatUtc`, `lastUsedLabel` | `expiresUtc`, `lastUsedUtc` |
+
+  A `git grep` for `toLocale`, `formatUtc`, `toISOString`, `Intl.`, `new Date(` and `Utc` in
+  `src/Config.Admin.WebClient/src` found no other date output (other hits are parsing,
+  expiry checks, or new-object defaults that are never shown).
+- `parseUtc` moves from `lib/tokens/tokens.ts` to the new module (the tokens module imports
+  it); `formatUtc` and `lastUsedLabel` are removed (the page uses the component with
+  `empty="never"`).
+- Side fix that comes with the shared parser: `SectionHistoryPanel`, the Users page and
+  `HeaderEditorPage` use `new Date(x)` today, which reads a backend value with no zone
+  designator (`2026-12-09T10:00:00`, as the revisions API sends) as local time. The shared
+  parser reads it as UTC, as `formatUtc` already does.
+- Unit tests (Vitest) for the module, and one new e2e spec for the proof.
+
+### Out of scope
+
+- Any API change. No fixed Danish format, no user setting for the format, no relative
+  times ("2 hours ago").
+- Dates that are not shown to the user (session expiry check, `isExpired`, new-object
+  defaults in `model/types.ts`).
+- Date inputs (there are none; token expiry is a number of days).
+
+### Acceptance criteria
+
+1. One shared formatter: every shown date in the table above goes through
+   `src/lib/format/dateTime.ts`. `git grep -n "toLocale" src/Config.Admin.WebClient/src`
+   finds only the shared helper and its test (zero hits is also a pass: the helper uses
+   `Intl.DateTimeFormat`, not `toLocale*`). (Proof 1.)
+2. e2e with Playwright `locale: 'da-DK'`, `timezoneId: 'Europe/Copenhagen'`: every date on
+   the header editor, Version history, section History, Users and Access tokens pages
+   matches the Danish short pattern; with `locale: 'en-US'` every date matches
+   `M/D/YY, h:mm:ss AM/PM`. See *Proof question* for the exact Danish pattern. (Proof 2.)
+3. Each shown date has `title` = the UTC ISO value (`Date.prototype.toISOString()`, for
+   example `2026-12-01T09:05:07.000Z`) and `datetime` = the same value.
+4. No raw ISO string in the visible text of these pages (e2e: the `innerText` of `main`
+   has no match for `\d{4}-\d{2}-\d{2}T`).
+5. A backend value with no zone designator is read as UTC (unit test and e2e).
+6. Proof 3 (Test02, at shared step 6): with browser language Danish, the same pages show
+   the Danish format. Manual or Playwright against Test02; recorded in `## Notes`.
+7. `npm run check`, `npm test`, `npm run build` and `npm run test:e2e` are green.
+
+### Proof question (for the plan gate)
+
+The real `Intl` output, measured on 2026-12-11 in Playwright's Chromium 151 and in Node 22
+(ICU 77), for `2026-12-01T09:05:07Z` in `Europe/Copenhagen`:
+
+| Locale | Output |
+|---|---|
+| `da-DK` | `01.12.2026, 10.05.07` |
+| `en-US` | `12/1/26, 10:05:07 AM` (plain space before AM) |
+
+The `en-US` output matches the approved proof. The `da-DK` output has a comma and a space
+between the date and the time (`dd.mm.yyyy, hh.mm.ss`); the approved proof says
+`dd.mm.yyyy hh.mm.ss` (no comma). Options:
+
+- **A (recommended)**: change the proof text to `dd.mm.yyyy, hh.mm.ss`. The code uses the
+  browser's own `Intl` output with no per-locale edit, as the grill decided.
+- **B**: keep the proof; the helper removes the date/time separator literal with
+  `formatToParts` and joins date and time with one space, for all locales. Then `en-US`
+  becomes `12/1/26 10:05:07 AM`, which does not match the approved `en-US` proof, so that
+  part changes too.
+
+Only the developer changes an approved proof. The implementation waits for this answer.
+The plan below is written for option A; option B changes only step 1 (`formatDateTime`)
+and the two e2e patterns.
+
+## Design
+
+### `src/lib/format/dateTime.ts`
+
+```ts
+/** Parses a backend timestamp; a value with no zone designator is UTC. NaN when invalid. */
+export function parseUtc(iso: string): number;
+
+/** The formatter for the given locales and zone (cached per key). Defaults: navigator.languages, local zone. */
+export function dateTimeFormatter(locales?: readonly string[], timeZone?: string): Intl.DateTimeFormat;
+
+/** Formats a backend timestamp in the browser locale and local zone. Empty → `empty` (default '—'); invalid → the input as is. */
+export function formatDateTime(iso: string | null | undefined, empty?: string): string;
+
+/** The full UTC ISO value for the tooltip and `datetime`; '' when empty or invalid. */
+export function utcIso(iso: string | null | undefined): string;
+```
+
+- Options: `{ dateStyle: 'short', timeStyle: 'medium' }`; `timeZone` only when given (tests).
+- Locales: `navigator.languages` when it is defined and not empty, else `undefined` (the
+  runtime default). The app is a static SPA (`ssr = false`), but the guard keeps Vitest and
+  any future prerender safe.
+- Cache: one `Intl.DateTimeFormat` per `locales.join(',') + '|' + timeZone` key in a `Map`,
+  so a table of rows does not build a formatter per cell, and a language change in the
+  browser (new `navigator.languages`) gets a new formatter on the next render.
+- Invalid input: return the input unchanged (today's `formatUtc` behaviour). Backend values
+  are always valid; this only keeps a broken value visible for a bug report.
+
+### `src/lib/components/DateTime.svelte`
+
+```svelte
+<script lang="ts">
+	import { formatDateTime, utcIso } from '#lib/format/dateTime.js';
+	let { value, empty = '—' }: { value: string | null | undefined; empty?: string } = $props();
+	const iso = $derived(utcIso(value));
+</script>
+
+{#if iso}<time datetime={iso} title={iso}>{formatDateTime(value, empty)}</time>{:else}{formatDateTime(value, empty)}{/if}
+```
+
+- Every date cell and label uses `<DateTime value={…} />`. The e2e finds all shown dates
+  with `page.locator('time')`.
+- The RevertDialog toast is a plain string: it uses `formatDateTime` (no tooltip possible
+  in a toast). The RevertDialog description uses `<DateTime>`.
+- Access tokens "Last used": `<DateTime value={token.lastUsedUtc} empty="never" />`.
+  `lastUsedLabel` then has no caller; remove it from `tokens.ts` and its test.
+
+## Steps
+
+Each step ends with `npm run check` and `npm test` green in `src/Config.Admin.WebClient`.
+Commit message prefix `DARK-51:`.
+
+1. **Helper and unit tests** (TDD). Add `src/lib/format/dateTime.ts` and
+   `src/lib/format/dateTime.test.ts`:
+   - `parseUtc`: `Z`, `+01:00`, `+0100` and no-zone values; invalid → NaN (move the
+     existing cases from `tokens.test.ts`).
+   - `dateTimeFormatter(['da-DK'], 'Europe/Copenhagen').format(…)` for
+     `2026-12-01T09:05:07Z` → `01.12.2026, 10.05.07`; `['en-US']` → matches
+     `^12/1/26, 10:05:07\sAM$`;
+     a summer date (`2026-06-15T21:30:00Z` → `15.06.2026, 23.30.00`) to cover DST.
+   - `formatDateTime`: null/undefined/'' → '—'; custom `empty`; invalid → input; a no-zone
+     value equals the same value with `Z`; with `navigator.languages` stubbed
+     (`vi.stubGlobal`) the output follows it.
+   - `utcIso`: no-zone value → `…Z` ISO; invalid/empty → ''.
+   - Cache: the same key returns the same instance.
+2. **Component**: add `src/lib/components/DateTime.svelte` as in *Design*.
+3. **Move callers** (one commit):
+   - `tokens.ts`: import `parseUtc` from the new module (for `isExpired`), delete
+     `formatUtc` and `lastUsedLabel`; update `tokens.test.ts` (no `toLocaleString`).
+   - `HeaderHistoryPanel.svelte`: both Time cells → `<DateTime value={…} />`.
+   - `RevertDialog.svelte`: description → `<DateTime>`, toast → `formatDateTime`.
+   - `HeaderEditorPage.svelte` line 370: `Created: <DateTime value={header.createdUtc} />`.
+   - `SectionHistoryPanel.svelte`: only the import and line 50 (keep the DARK-50 conflict
+     small).
+   - `routes/users/+page.svelte`: remove `formatDate`; three cells → `<DateTime>`.
+   - `routes/access-tokens/+page.svelte`: Expires → `<DateTime>` (the Expired badge stays);
+     both Last used cells → `<DateTime … empty="never" />`.
+4. **e2e mocks**: in `e2e/mocks.ts` add `users: { users, invites }` (GET `api/users`,
+   default empty, as today) and `sectionHistory: [] ` (POST `Configurations/history`,
+   default empty, as today) to the fixtures. No change for other specs.
+5. **e2e spec** `e2e/date-format.spec.ts`, fixed UTC inputs, two `test.describe` blocks with
+   `test.use({ locale, timezoneId: 'Europe/Copenhagen' })`:
+   - Inputs: header `createdUtc: '2026-01-01T00:00:00Z'`; revisions with no-zone values
+     (`2026-12-09T10:00:00`, `2026-12-01T08:00:00`); one section history entry; users with
+     `lastLoginUtc`, `createdUtc`, one `null` last login, and one invite; tokens with
+     `expiresUtc` and `lastUsedUtc` (and `mcpEnabled: true`).
+   - For each page (header editor + Version history opened + section History loaded, Users,
+     Access tokens both tabs): every `time` element's text matches the locale pattern and
+     its `title` matches `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`; known inputs give the
+     exact expected text (for example `09.12.2026, 11.00.00` for `2026-12-09T10:00:00`,
+     no zone, read as UTC); `main`'s `innerText` has no `\d{4}-\d{2}-\d{2}T`.
+   - Patterns (option A): da-DK `^\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2}\.\d{2}$`; en-US
+     `^\d{1,2}/\d{1,2}/\d{2}, \d{1,2}:\d{2}:\d{2}\s(AM|PM)$` (`\s` also accepts U+202F,
+     which older ICU versions put before AM/PM).
+   - The count of `time` elements per page is checked too, so a date that is not wrapped
+     fails the test.
+6. **Self-review and local proof**: `git grep -n "toLocale" src/Config.Admin.WebClient/src`
+   (Proof 1); `npm run check`, `npm test`, `npm run build`, `npm run test:e2e` (Proof 2 and
+   the full suite). Write results to the docket `## Notes`.
+
+## Risks
+
+- `Intl` output differs between ICU versions (for example U+202F before AM/PM in some
+  Chrome/Node versions). The e2e uses the pinned Playwright Chromium; the patterns accept
+  any white space before AM/PM. Unit tests pin the exact `da-DK` string and check `en-US`
+  with the same regex as the e2e, so a Node with another ICU does not fail on the
+  AM/PM space.
+- DARK-50 edits `SectionHistoryPanel.svelte` at the same time: the edit here is two lines.
+- Browser language vs Windows regional format: by design (docket decision), the output
+  follows the browser language, not the Windows format.
