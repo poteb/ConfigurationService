@@ -42,8 +42,8 @@ refuses diffs over 20,000 lines). All three reviews completed.
 
 | # | Finding (reviewer, severity) | Fix |
 |---|---|---|
-| 1 | History of a header that is encrypted now returns older plaintext entries (Fable S) | When the current header is encrypted, every history entry is metadata only. Spec amendment: this tightens the per-entry rule of *get_configuration_history* |
-| 2 | UI Revert can remove encryption without notice (Fable S) | Revert never lowers encryption: header and section flags are the OR of current and entry. Spec amendment: *Revert* restores content, never fewer encryption flags |
+| 1 | History of a header that is encrypted now returns older plaintext entries (Fable S) | When the current header is encrypted, every history entry is metadata only. Spec amendment: this tightens the per-entry rule of *get_configuration_history*. Accepted in the human PR review 2026-12-11 |
+| 2 | UI Revert can remove encryption without notice (Fable S) | Revert never lowers encryption: header and section flags are the OR of current and entry. Spec amendment: *Revert* restores content, never fewer encryption flags. Accepted in the human PR review 2026-12-11 |
 | 3 | Name longer than 200 characters passes preview, fails at apply; `#` / `"` names cannot be referenced (Fable S, Sol S) | Preview refuses such create/rename names (`Invalid`) |
 | 4 | Docket has no `## Proof` (Fable S, Sol B, Neon S) | `## Proof` added (the approved plan's checklist, runs at the test deploy) and the local run in `## Notes` |
 | 5 | Raw exception messages reach the agent (Fable N, Sol S) | Fixed texts; `resolve_configuration` logs the exception |

@@ -3,7 +3,7 @@
 Date: 2026-12-09
 Status: Approved 2026-12-09 (spec and plan human reviews); amended by the 4 spec changes in
 `2026-12-09-mcp-server-agents-plan-review.md` and by the PR-review amendments listed in
-`2026-12-09-mcp-server-agents-pr-review.md`.
+`2026-12-09-mcp-server-agents-pr-review.md` (accepted in the human PR review 2026-12-11).
 Jira: DARK-47 (Major). Related: DARK-48 (agent skills, separate discussion).
 Related: ADR-0002 (pluggable auth provider), ADR-0003 (DB-backed sessions),
 ADR-0006 (personal access tokens, Local provider only), CONTEXT.md glossary,
