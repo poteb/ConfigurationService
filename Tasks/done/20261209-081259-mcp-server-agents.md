@@ -1,7 +1,7 @@
 # Mcp Server Agents
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Major
@@ -54,5 +54,11 @@ The proof is the one in the approved plan (task 12): `docs/plans/2026-12-09-mcp-
   - Step "AI PR review": all three reviewers flagged the missing `## Proof` section, but the `df-add-docket` docket template has no `## Proof` section, and no docket in `Tasks/done/` has one. Proposal: add `## Proof` to the docket template and to the clarity check, or drop the check from `review-guide.md`.
   - Step "AI PR review": the three reviewers found mostly different issues (overlap only on the missing proof, the name length and the exception texts); Sol found the most real ones (precedence vs SQL, scope-delete stamp, reset atomicity, Windows header splitting in the Claude Desktop example). Keep three reviewers for Major.
   - Step "TeamCity build" (shared step 2): one of the three build configurations of the repo was already broken on main (it restores a deleted `.sln`), and no configuration runs the .NET unit tests. Proposal: `df-build-deploy` lists per repo which configurations gate a PR, and the repo's AGENTS.md says whether TeamCity runs the tests.
+- Checklist results 2026-12-11 (Test02), in `docs/plans/2026-12-09-mcp-server-agents-checklist.md`: M1–M3, M5–M11 pass; M4 partial (no Config.Api compare, no placeholder in the test data); S1–S4, S5a, S5b, S9 pass; S5c, S6, S7, S8 not run by operator decision (covered by unit tests named in the checklist). Rollback rehearsal (M11) passed.
+- Main-session diff read before the merge: no blocker; three findings recorded in `docs/plans/2026-12-09-mcp-server-agents-pr-review.md`.
+- Merge 2026-12-11: PR #220 squash-merged as 4b8da30 (human go-ahead "Yes, squash-merge"); worktrees and branches removed.
+- Production 2026-12-14: released with DARK-52 (Admin API 0.1.0.103, Admin Client 0.1.0.97), then with DARK-50/51 (Admin API 0.1.0.105, Admin Client 0.1.0.101). At the first production deploy `Mcp:Enabled` was `false` (`/mcp` 404). Later on 2026-12-14 the operator set up an MCP client connection to production with a production token (creating a token needs the table from CreateScript 20).
+- Closed 2026-12-14 after the merge (the close-before-merge step was missed). Retro: see the Jira issue.
+- Open items, not part of this task: TeamCity "Build API (pote)" restores a deleted `.sln`; "Agents may write" is on for several environments on Test02 (operator to review); DARK-48 (agent skills) and DARK-49 (persist section order) are separate dockets.
 
 ## Questions
