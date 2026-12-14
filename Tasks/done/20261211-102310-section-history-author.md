@@ -1,7 +1,7 @@
 # Section History Author
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -61,8 +61,10 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
   - Data check (MCP `get_configuration_history`, read only): history entry 979 has `updatedBy` `Paw (token: Claude)` and the M5 note; entry 978 and older have `unknown`.
   - AC1 (author form) pass; AC2 (note only when there is one) pass; AC3 (old fields stay): `POST Configurations/history` 200, the panel still shows JSON, environments and applications; pass. AC4: checks green before the PR (see above).
   - Seen on Test02, out of scope (Paw: new issue after DARK-52): the two newest entries show the same time (`10/5/2025, 11:54:39 AM`), as predicted.
+- Shared steps 7 and 8 (Paw, 2026-12-14), quoted: "I need you to merge it all together and get it released."
+  - Step 7 (human test): skipped by the developer.
+  - Step 8 (prod order): merge before prod (step 9); the prod release is built from `main` after both PR #224 (DARK-50) and the DARK-51 PR are merged. This answer closes the docket (*Close before the merge*).
+  - Main session read the PR #224 diff before the merge: no blocking findings; one nit recorded: `ConfigurationMapper` now depends on the `Mcp` namespace for `UpdatedByDisplay`; accepted, so the display rule stays in one place.
+- Closed 2026-12-14: implementation, local proof, PR reviews, test deploy and AI test on Test02 done. Next (after the close, results go to Jira DARK-50): merge PR #224 (squash), then the main session builds `main` and deploys to prod with DARK-51; steps 11 to 14 follow.
 
 ## Questions
-- Step: shared step 7 (human test on Test02). Branch: `feature/DARK-50-section-history-author`, PR #224. Deployed: Admin API 0.1.0.102, Admin Client 0.1.0.93 on Test02. Proof and AI test results: `## Notes`, shared step 6.
-  - Q1: Test on Test02 (Base-TurplanService-1 → section → History → Load) and approve, or report a problem.
-  - Note for step 8: this branch does not contain DARK-52 (`main` has it, and Production runs it now as 0.1.0.103). A prod release built from this branch would remove DARK-52 from Production. Before a prod deploy, `main` must be merged into the branch (or the merge to `main` comes first and the release is built from `main`).
