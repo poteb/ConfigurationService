@@ -1,7 +1,7 @@
 # Section History Author
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -54,5 +54,15 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
   - Step: shared step 3 (Sol). The review guide check "Work that touches contracts ... under a grade below Major is a blocker" made Sol flag an additive field on an internal API that the human graded Minor with that scope. Proposed change: the grade table and the review guide say whether an additive change to an internal API (only clients in the same repo and deploy) is a contract change, and the review guide tells reviewers to read the grade scope in the docket first.
 - Human PR review, shared step 4 (Paw, 2026-12-14): "Approve 224, keep Minor". Q1: PR #224 approved. Q2: grade stays Minor; Sol's "must be Major" finding rejected by the developer.
 - 2026-12-14: `main` moved (DARK-52 #222 `a513fc2`, #221). PR #224 has no conflict with `main` (`git merge-tree` clean, GitHub MERGEABLE/CLEAN), so no merge.
+- Shared step 5 (2026-12-14): deployed the PR branch to Test02 with df-build-deploy. Admin API release **0.1.0.102** (Projects-1144, Releases-33179, ServerTasks-485531, Success 09:49:26Z), then Admin Client release **0.1.0.93** (Projects-1145, Releases-33180, ServerTasks-485532, Success 09:49:48Z). Packages are from the TeamCity builds on `bf16b63` (code equal to the PR head; later commits change only this docket).
+  - Before the deploy, Test02 and Production both ran Admin API 0.1.0.103 / Client 0.1.0.97 (from the DARK-52 branch). This branch does not contain DARK-52, so Test02 now runs without DARK-52 (the MCP history output on Test02 has no `savedUtc`) until a build with `main` is deployed.
+- Shared step 6, AI test on Test02 (2026-12-14, right after the deploy, Admin API 0.1.0.102 / Client 0.1.0.93): PASSED.
+  - Proof: https://swiist04:44323 → Base-TurplanService-1 → its section → History → Load. Entry 1 shows `Test02 · TurplanService · Paw (token: Claude)` and under it the note `DARK-47 checklist M5: add test key McpChecklistProbe (will be reverted)`; its JSON (opened) ends with `"McpChecklistProbe":"M5"`. All 9 older entries show `unknown` and no note.
+  - Data check (MCP `get_configuration_history`, read only): history entry 979 has `updatedBy` `Paw (token: Claude)` and the M5 note; entry 978 and older have `unknown`.
+  - AC1 (author form) pass; AC2 (note only when there is one) pass; AC3 (old fields stay): `POST Configurations/history` 200, the panel still shows JSON, environments and applications; pass. AC4: checks green before the PR (see above).
+  - Seen on Test02, out of scope (Paw: new issue after DARK-52): the two newest entries show the same time (`10/5/2025, 11:54:39 AM`), as predicted.
 
 ## Questions
+- Step: shared step 7 (human test on Test02). Branch: `feature/DARK-50-section-history-author`, PR #224. Deployed: Admin API 0.1.0.102, Admin Client 0.1.0.93 on Test02. Proof and AI test results: `## Notes`, shared step 6.
+  - Q1: Test on Test02 (Base-TurplanService-1 → section → History → Load) and approve, or report a problem.
+  - Note for step 8: this branch does not contain DARK-52 (`main` has it, and Production runs it now as 0.1.0.103). A prod release built from this branch would remove DARK-52 from Production. Before a prod deploy, `main` must be merged into the branch (or the merge to `main` comes first and the release is built from `main`).
