@@ -34,8 +34,22 @@ test.beforeEach(async ({ page }) => {
 			changeNote: null
 		},
 		entries: [
-			{ historyId: 12, replacedUtc: '2026-12-09T10:00:00', updatedBy: 'anna', changeNote: 'Host moved' },
-			{ historyId: 11, replacedUtc: '2026-12-01T08:00:00', updatedBy: 'unknown', changeNote: null }
+			// An agent save at 09:30, replaced by the current state at 10:00.
+			{
+				historyId: 12,
+				savedUtc: '2026-12-09T09:30:00Z',
+				replacedUtc: '2026-12-09T10:00:00',
+				updatedBy: 'anna (token: claude)',
+				changeNote: 'Host moved'
+			},
+			// Saved before saves recorded the author: no known save time.
+			{
+				historyId: 11,
+				savedUtc: null,
+				replacedUtc: '2026-12-01T08:00:00',
+				updatedBy: 'unknown',
+				changeNote: null
+			}
 		]
 	};
 	fixtures.revertPreview = { status: 200, body: previewBody };
@@ -71,6 +85,32 @@ test('history is collapsed and loads on open: current state first, then entries 
 	expect(fixtures.revisionsRequests).toBe(1);
 });
 
+test('a row shows when its state was saved (with the author and note of that save), not when it was replaced', async ({
+	page
+}) => {
+	await openHistory(page);
+	// Dates are <time> elements (DARK-51); `datetime` is the UTC value of the shown time.
+	const agentRow = page.getByTestId('revision-entry').first();
+	await expect(agentRow).toContainText('anna (token: claude)');
+	await expect(agentRow).toContainText('Host moved');
+	const savedTime = agentRow.locator('time');
+	await expect(savedTime).toHaveCount(1);
+	await expect(savedTime).toHaveAttribute('datetime', '2026-12-09T09:30:00.000Z');
+	// The replaced time is in the tooltip only.
+	await expect(savedTime).toHaveAttribute('title', /\nReplaced at .+ \(2026-12-09T10:00:00\.000Z\)$/);
+	const saved = (await savedTime.textContent()) ?? '';
+
+	const olderRow = page.getByTestId('revision-entry').nth(1);
+	await expect(olderRow.locator('time')).toHaveAttribute('datetime', '2026-12-01T08:00:00.000Z');
+	const olderReplaced = (await olderRow.locator('time').textContent()) ?? '';
+	await expect(olderRow).toContainText(`before ${olderReplaced}`);
+
+	await agentRow.getByRole('button', { name: 'Revert to this version' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText(`Revert the configuration to the version saved at ${saved}.`);
+	await expect(dialog.locator('time')).toHaveAttribute('datetime', '2026-12-09T09:30:00.000Z');
+});
+
 test('revert shows the preview diff and applies it', async ({ page }) => {
 	await openHistory(page);
 	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
@@ -86,7 +126,7 @@ test('revert shows the preview diff and applies it', async ({ page }) => {
 	const revisionsBefore = fixtures.revisionsRequests;
 	await dialog.getByRole('button', { name: 'Revert', exact: true }).click();
 	await expect.poll(() => fixtures.revertApplyRequests).toEqual([{ changeId: 'chg-1' }]);
-	await expect(page.getByText(/Reverted to the version replaced at/)).toBeVisible();
+	await expect(page.getByText(/Reverted to the version saved at/)).toBeVisible();
 	await expect(dialog).toBeHidden();
 	await expect.poll(() => fixtures.revisionsRequests).toBeGreaterThan(revisionsBefore);
 });

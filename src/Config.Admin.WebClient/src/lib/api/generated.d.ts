@@ -1760,6 +1760,8 @@ export interface components {
             /** Format: int32 */
             historyId?: number;
             /** Format: date-time */
+            savedUtc?: string | null;
+            /** Format: date-time */
             replacedUtc?: string;
             updatedBy?: string | null;
             changeNote?: string | null;

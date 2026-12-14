@@ -4,6 +4,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { authorLabel } from '#lib/revert/preview.js';
+	import { replacedNote } from '#lib/revert/times.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { untrack } from 'svelte';
@@ -12,8 +13,9 @@
 
 	/*
 	 * Header-level history (spec: Revert → Admin UI): the current state first, then one page of
-	 * history entries, newest first, each with "Revert to this version". Collapsed by default;
-	 * it loads when it is opened.
+	 * history entries, newest first, each with "Revert to this version". The time of a row is
+	 * when its state was saved (the same save as its author and change note); the replaced time
+	 * is in the tooltip of the time. Collapsed by default; it loads when it is opened.
 	 */
 	let {
 		headerId,
@@ -117,8 +119,17 @@
 						{/if}
 						{#each entries as entry (entry.historyId)}
 							<Table.Row data-testid="revision-entry">
-								<Table.Cell class="text-muted-foreground">Replaced</Table.Cell>
-								<Table.Cell><DateTime value={entry.replacedUtc} /></Table.Cell>
+								<Table.Cell class="text-muted-foreground">Previous</Table.Cell>
+								<!-- The saved time; the tooltip has its UTC value and the replaced time (DARK-52). -->
+								<Table.Cell>
+									{#if entry.savedUtc}
+										<DateTime value={entry.savedUtc} note={replacedNote(entry)} />
+									{:else if entry.replacedUtc}
+										before <DateTime value={entry.replacedUtc} note={replacedNote(entry)} />
+									{:else}
+										—
+									{/if}
+								</Table.Cell>
 								<Table.Cell>{authorLabel(entry.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{entry.changeNote ?? ''}</Table.Cell>
 								<Table.Cell>
@@ -139,7 +150,11 @@
 											variant="outline"
 											disabled={!current}
 											onclick={() =>
-												dialog?.show(entry.historyId ?? 0, entry.replacedUtc ?? '', current?.version ?? 0)}
+												dialog?.show(
+													entry.historyId ?? 0,
+													{ savedUtc: entry.savedUtc, replacedUtc: entry.replacedUtc },
+													current?.version ?? 0
+												)}
 										>
 											Revert to this version
 										</Button>

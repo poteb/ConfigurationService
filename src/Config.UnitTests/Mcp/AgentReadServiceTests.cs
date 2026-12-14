@@ -438,6 +438,7 @@ public class AgentReadServiceTests
         var encryptedPast = new ConfigurationHeader
         {
             Id = "h1", Name = "Db", IsActive = true, UpdatedBy = "bob", UpdatedByToken = "agent-1", ChangeNote = "old",
+            UpdateUtc = new DateTime(2025, 12, 31, 8, 0, 0, DateTimeKind.Unspecified),
             Configurations = new List<Configuration> { Section("s1", "{\"p\":\"" + Secret + "\"}", encrypted: true) }
         };
         var plainPast = new ConfigurationHeader
@@ -462,7 +463,11 @@ public class AgentReadServiceTests
         Assert.IsNull(enc.IsActive);
         Assert.AreEqual("bob (token: agent-1)", enc.UpdatedBy);
         Assert.AreEqual("old", enc.ChangeNote);
+        Assert.AreEqual(new DateTime(2025, 12, 31, 8, 0, 0, DateTimeKind.Utc), enc.SavedUtc, "the time of the save that made the state");
+        Assert.AreEqual(DateTimeKind.Utc, enc.SavedUtc!.Value.Kind);
+        Assert.AreEqual(new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), enc.ReplacedUtc);
         var plain = dto.Entries[1];
+        Assert.IsNull(plain.SavedUtc, "a state with no recorded author has no known save time");
         Assert.IsFalse(plain.Encrypted, "only a soft-deleted section was encrypted");
         Assert.AreEqual(false, plain.IsActive);
         Assert.AreEqual("unknown", plain.UpdatedBy);

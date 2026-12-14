@@ -7,7 +7,9 @@ import { makeFixtures, mockAdminApi, seedSession, type Fixtures } from './mocks'
  * as its tooltip. Backend values with no zone designator are UTC.
  */
 
-const ISO_TITLE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+/** The UTC ISO value, then optionally a note line (DateTime `note`, for example "Replaced at …"). */
+const ISO_TITLE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z(\n.+)?$/;
 const RAW_ISO = /\d{4}-\d{2}-\d{2}T/;
 
 type Expected = {
@@ -24,6 +26,7 @@ const cases: Expected[] = [
 		text: {
 			headerCreated: '01.01.2026 01.00.00',
 			revisionCurrent: '09.12.2026 11.00.00',
+			revisionSaved: '09.12.2026 10.30.00',
 			revisionOld: '01.12.2026 09.00.00',
 			sectionHistory: '15.06.2026 23.30.00',
 			annaLogin: '10.12.2026 08.15.30',
@@ -43,6 +46,7 @@ const cases: Expected[] = [
 		text: {
 			headerCreated: '1/1/26 1:00:00 AM',
 			revisionCurrent: '12/9/26 11:00:00 AM',
+			revisionSaved: '12/9/26 10:30:00 AM',
 			revisionOld: '12/1/26 9:00:00 AM',
 			sectionHistory: '6/15/26 11:30:00 PM',
 			annaLogin: '12/10/26 8:15:30 AM',
@@ -63,8 +67,21 @@ function setUpFixtures(): Fixtures {
 	fixtures.revisions = {
 		current: { version: 4, updatedUtc: '2026-12-09T10:00:00', updatedBy: 'anna', changeNote: null },
 		entries: [
-			{ historyId: 12, replacedUtc: '2026-12-09T10:00:00', updatedBy: 'anna', changeNote: null },
-			{ historyId: 11, replacedUtc: '2026-12-01T08:00:00', updatedBy: 'bob', changeNote: null }
+			{
+				historyId: 12,
+				savedUtc: '2026-12-09T09:30:00',
+				replacedUtc: '2026-12-09T10:00:00',
+				updatedBy: 'anna',
+				changeNote: null
+			},
+			// No known save time (DARK-52): "before <replaced time>".
+			{
+				historyId: 11,
+				savedUtc: null,
+				replacedUtc: '2026-12-01T08:00:00',
+				updatedBy: 'bob',
+				changeNote: null
+			}
 		]
 	};
 	fixtures.revertPreview = {
@@ -140,8 +157,9 @@ async function expectDates(scope: Locator, pattern: RegExp, count: number) {
 	for (const time of await times.all()) {
 		await expect(time).toHaveText(pattern);
 		await expect(time).toHaveAttribute('title', ISO_TITLE);
-		const title = await time.getAttribute('title');
-		await expect(time).toHaveAttribute('datetime', title ?? '');
+		await expect(time).toHaveAttribute('datetime', ISO);
+		const title = (await time.getAttribute('title')) ?? '';
+		await expect(time).toHaveAttribute('datetime', title.split('\n')[0]);
 	}
 }
 
@@ -173,8 +191,14 @@ for (const c of cases) {
 			await expect(current.locator('time')).toHaveText(c.text.revisionCurrent);
 			await expect(current.locator('time')).toHaveAttribute('title', '2026-12-09T10:00:00.000Z');
 			const entries = page.getByTestId('revision-entry');
-			await expect(entries.nth(0).locator('time')).toHaveText(c.text.revisionCurrent);
+			// The saved time; the tooltip has its UTC value and the replaced time (DARK-52).
+			await expect(entries.nth(0).locator('time')).toHaveText(c.text.revisionSaved);
+			await expect(entries.nth(0).locator('time')).toHaveAttribute(
+				'title',
+				`2026-12-09T09:30:00.000Z\nReplaced at ${c.text.revisionCurrent} (2026-12-09T10:00:00.000Z)`
+			);
 			await expect(entries.nth(1).locator('time')).toHaveText(c.text.revisionOld);
+			await expect(entries.nth(1)).toContainText(`before ${c.text.revisionOld}`);
 
 			// Sections start collapsed.
 			await page.getByRole('button', { name: 'Expand all' }).first().click();
@@ -197,13 +221,16 @@ for (const c of cases) {
 
 			const dialog = page.getByRole('dialog');
 			const time = dialog.locator('time');
-			await expect(time).toHaveText(c.text.revisionCurrent);
-			await expect(time).toHaveAttribute('title', '2026-12-09T10:00:00.000Z');
+			await expect(dialog).toContainText(
+				`Revert the configuration to the version saved at ${c.text.revisionSaved}.`
+			);
+			await expect(time).toHaveText(c.text.revisionSaved);
+			await expect(time).toHaveAttribute('title', '2026-12-09T09:30:00.000Z');
 			await expectDates(dialog, c.pattern, 1);
 
 			await dialog.getByRole('button', { name: 'Revert', exact: true }).click();
 			await expect(
-				page.getByText(`Reverted to the version replaced at ${c.text.revisionCurrent}`, { exact: true })
+				page.getByText(`Reverted to the version saved at ${c.text.revisionSaved}`, { exact: true })
 			).toBeVisible();
 		});
 

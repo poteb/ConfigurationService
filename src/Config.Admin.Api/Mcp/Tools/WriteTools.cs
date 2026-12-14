@@ -70,7 +70,7 @@ public class WriteTools
                  "preview_change. The revert restores the entry's name and sections (JSON, applications, environments, active " +
                  "flags, with the entry's section ids); sections added since are deleted; applications and environments that no " +
                  "longer exist are dropped. Take historyId from get_configuration_history and expectedVersion from " +
-                 "get_configuration. A revert is a new change with the note 'Revert to <historyId> (<time>)'; history is never " +
+                 "get_configuration. A revert is a new change with the note 'Revert to <historyId> (<savedUtc>)'; history is never " +
                  "changed. It is refused like preview_change (environments without agentsMayWrite, new problems, version) and " +
                  "when the configuration or the history entry is encrypted. When canApply is true, show the diff to the user " +
                  "and call apply_change with changeId within 15 minutes.")]

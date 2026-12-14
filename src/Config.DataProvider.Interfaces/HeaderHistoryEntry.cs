@@ -15,4 +15,14 @@ public class HeaderHistoryEntry
 
     /// <summary>The header state, with decrypted sections.</summary>
     public ConfigurationHeader Header { get; set; } = new();
+
+    /// <summary>
+    /// When this state was saved (UTC): the state's own <see cref="ConfigurationHeader.UpdateUtc"/>, so the time, the
+    /// author and the change note of the state describe one save. <c>null</c> when the state has no recorded author: it
+    /// was saved before saves recorded the author and stamped <c>UpdateUtc</c> with server time, so its
+    /// <c>UpdateUtc</c> is whatever the client sent and is not the save time.
+    /// </summary>
+    public DateTime? SavedUtc => string.IsNullOrEmpty(Header.UpdatedBy)
+        ? null
+        : Header.UpdateUtc.Kind == DateTimeKind.Utc ? Header.UpdateUtc : DateTime.SpecifyKind(Header.UpdateUtc, DateTimeKind.Utc);
 }
