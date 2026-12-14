@@ -1,7 +1,7 @@
 # Section History Author
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -46,14 +46,13 @@ Approved by Paw, 2026-12-11: on Test02 after the deploy, open Base-TurplanServic
   - Fable 2 (nitpick, File provider doc said the author fields are always null): fixed.
   - Fable 3 (nitpick, `UpdatedByDisplay` gives "" for a stored empty `UpdatedBy`, not `unknown`): rejected. Saves never store "" (the user name or null); the panel shows `unknown` anyway (`authorLabel` trims); the header Version history has the same behaviour, and a change to the shared helper is outside DARK-50.
   - Fable 4 (nitpick, the endpoint test used `Paw` for the human save, plan says `jdoe`): fixed.
-  - Sol 1 (blocker, grade): "changes the Admin API response contract ... Regrade ... Major". Rejected by the agent with this reason, and given to Paw at the step-4 gate (only a human changes a grade): the change is two additive response fields on the internal Admin API `POST Configurations/history`, whose only client is the Admin WebClient in this repo, deployed with it; Paw set Minor with this scope written in the docket ("Admin API section history response (additive fields)"); no data, schema or security change; a revert of the PR rolls it back.
+  - Sol 1 (blocker, grade): "changes the Admin API response contract ... Regrade ... Major". Rejected by the developer (Paw, 2026-12-14: "keep Minor"). Agent reason given at the gate: the change is two additive response fields on the internal Admin API `POST Configurations/history`, whose only client is the Admin WebClient in this repo, deployed with it; Paw set Minor with this scope written in the docket ("Admin API section history response (additive fields)"); no data, schema or security change; a revert of the PR rolls it back.
   - Sol 2 (should-fix, the e2e test could pass with an empty JSON editor, because the note also names McpChecklistProbe and M5): fixed; the test now asserts in the editor (`.cm-content`).
   - Fixes in `9d3c067`. Rerun: endpoint and provider tests 11/11 passed; `e2e/section-history.spec.ts` 2/2 passed.
 - Shared step 2 again (after the step-3 fixes): TeamCity green on `bf16b63`: Admin API build #102 (id 110502), Admin Client build #93 (id 110503). Later commits up to the gate change only this docket.
 - Workflow feedback:
   - Step: shared step 3 (Sol). The review guide check "Work that touches contracts ... under a grade below Major is a blocker" made Sol flag an additive field on an internal API that the human graded Minor with that scope. Proposed change: the grade table and the review guide say whether an additive change to an internal API (only clients in the same repo and deploy) is a contract change, and the review guide tells reviewers to read the grade scope in the docket first.
+- Human PR review, shared step 4 (Paw, 2026-12-14): "Approve 224, keep Minor". Q1: PR #224 approved. Q2: grade stays Minor; Sol's "must be Major" finding rejected by the developer.
+- 2026-12-14: `main` moved (DARK-52 #222 `a513fc2`, #221). PR #224 has no conflict with `main` (`git merge-tree` clean, GitHub MERGEABLE/CLEAN), so no merge.
 
 ## Questions
-- Step: shared step 4 (human review of PR #224). Branch: `feature/DARK-50-section-history-author`. PR: https://github.com/poteb/ConfigurationService/pull/224.
-  - Q1: Approve the PR, or ask for changes? AI review triage: see `## Notes`, shared step 3.
-  - Q2 (grade): Sol says the additive `updatedBy`/`changeNote` fields on `POST Configurations/history` are a contract change, so the grade must be Major. The agent rejected it (internal Admin API, only the WebClient of this repo, additive, Minor scope set by you). Keep Minor, or raise to Major (then the Major route runs: reviewer pick, spec, reviews again)?
