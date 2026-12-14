@@ -63,4 +63,4 @@ Approved by Paw, 2026-12-11:
   - Local proof: the full e2e suite could not run clean on a memory-starved machine (dev server and browser crashes). Propose: `df-subagent-brief` asks the agent to check free commit memory before e2e and to report a degraded machine early, instead of reruns.
 
 ## Questions
-- Step 4 (human review of the PR), branch `feature/DARK-52-version-history-saved-time`, PR #222 (https://github.com/poteb/ConfigurationService/pull/222). Please review the PR. After the approval: shared step 5 (deploy to Test02) and step 6 (Test02 proof).
+- Step 4 (human review of the PR), branch `feature/DARK-52-version-history-saved-time`, PR #222 (https://github.com/poteb/ConfigurationService/pull/222). Please review the PR. Steps 5 and 6 (deploy to Test02, Test02 proof: pass) are done; see `## Notes`. After the approval: shared step 8 (prod order).
