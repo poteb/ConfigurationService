@@ -208,6 +208,27 @@ for (const c of cases) {
 				'title',
 				'2026-06-15T21:30:00.000Z'
 			);
+			// Layout: the trigger (a justify-between flex box) has one label item plus its chevron
+			// icons, so the text after the date stays next to it (not pushed apart).
+			const label = page.getByTestId('section-history-label');
+			const layout = await label.evaluate((span) => {
+				const trigger = span.parentElement!;
+				const time = span.querySelector('time')!;
+				const range = document.createRange();
+				range.setStartAfter(time);
+				range.setEndAfter(span.lastChild!);
+				const after = Array.from(range.getClientRects()).filter((r) => r.width > 0)[0];
+				return {
+					// Leave out the chevron icons (down and up; one is hidden).
+					items: Array.from(trigger.children)
+						.filter((e) => e.getAttribute('data-slot') !== 'accordion-trigger-icon')
+						.map((e) => e.tagName.toLowerCase()),
+					gap: after ? after.left - time.getBoundingClientRect().right : -1
+				};
+			});
+			expect(layout.items).toEqual(['span']);
+			expect(layout.gap).toBeGreaterThanOrEqual(0);
+			expect(layout.gap).toBeLessThan(12);
 
 			// Created + current + 2 history entries + 1 section history entry.
 			await expectDates(main, c.pattern, 5);

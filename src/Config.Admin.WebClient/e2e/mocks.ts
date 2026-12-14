@@ -109,7 +109,7 @@ export function makeFixtures() {
 		revertApplyRequests: [] as unknown[],
 		/** GET api/users. */
 		users: { users: [] as MockUser[], invites: [] as MockInvite[] },
-		/** POST Configurations/history (section History, any section). */
+		/** POST Configurations/history (section History, any section) answer, as `history`. */
 		sectionHistory: [] as MockSectionHistoryEntry[]
 	};
 }
@@ -131,6 +131,11 @@ export type MockSectionHistoryEntry = {
 	json: string;
 	applications: string;
 	environments: string;
+	/** DARK-50: the author and the change note of the state the entry holds. */
+	updatedBy?: string | null;
+	changeNote?: string | null;
+	/** Other section fields (headerId, id, flags) as the API sends them. */
+	[key: string]: unknown;
 };
 
 export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean };

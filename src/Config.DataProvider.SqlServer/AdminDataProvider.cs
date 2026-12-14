@@ -145,7 +145,7 @@ public class AdminDataProvider : IAdminDataProvider
         return new HeaderHistoryEntry { Id = row.Id, CreatedUtc = row.CreatedUtc, Header = header };
     }
 
-    public async Task<List<Configuration>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
+    public async Task<List<SectionHistoryEntry>> GetConfigurationHistory(string headerId, string id, int page, int pageSize, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         var rows = (await conn.QueryAsync<string>(
@@ -154,16 +154,19 @@ public class AdminDataProvider : IAdminDataProvider
                 new { headerId }, cancellationToken: cancellationToken))).ToList();
 
         var paged = Page(rows, page, pageSize);
-        var result = new List<Configuration>();
+        var result = new List<SectionHistoryEntry>();
         foreach (var json in paged)
         {
             var header = JsonConvert.DeserializeObject<ConfigurationHeader>(json);
             var configuration = header?.Configurations.FirstOrDefault(c => c.Id == id);
-            if (configuration == null) continue;
+            if (header == null || configuration == null) continue;
             EncryptionHandler.Decrypt(configuration, _encryptionSettings.JsonEncryptionKey);
-            result.Add(configuration);
+            result.Add(new SectionHistoryEntry
+            {
+                Section = configuration, UpdatedBy = header.UpdatedBy, UpdatedByToken = header.UpdatedByToken, ChangeNote = header.ChangeNote
+            });
         }
-        return result.OrderByDescending(c => c.CreatedUtc).ToList();
+        return result.OrderByDescending(e => e.Section.CreatedUtc).ToList();
     }
 
     public void DeleteConfiguration(string id, bool permanent, string? deletedBy = null)

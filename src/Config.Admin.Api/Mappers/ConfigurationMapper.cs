@@ -1,5 +1,7 @@
 ﻿using System.Text.Json;
+using pote.Config.Admin.Api.Mcp;
 using pote.Config.Admin.Api.Model;
+using pote.Config.DataProvider.Interfaces;
 
 namespace pote.Config.Admin.Api.Mappers;
 
@@ -55,7 +57,23 @@ public class ConfigurationMapper
 
     public static Configuration ToApi(DbModel.Configuration dbConfiguration, List<DbModel.Application> applications, List<DbModel.Environment> environments)
     {
-        return new Configuration
+        return Fill<Configuration>(dbConfiguration, applications, environments);
+    }
+
+    /// <summary>A section history entry: the section fields, plus the author in display form and the change note.</summary>
+    public static ConfigurationHistoryEntry ToApiHistory(SectionHistoryEntry entry, List<DbModel.Application> applications, List<DbModel.Environment> environments)
+    {
+        var apiEntry = Fill<ConfigurationHistoryEntry>(entry.Section, applications, environments);
+        apiEntry.UpdatedBy = AgentReadService.UpdatedByDisplay(entry.UpdatedBy, entry.UpdatedByToken);
+        apiEntry.ChangeNote = entry.ChangeNote;
+        return apiEntry;
+    }
+
+    /// <summary>The section fields, in one place for <see cref="Configuration"/> and its subtypes.</summary>
+    private static T Fill<T>(DbModel.Configuration dbConfiguration, List<DbModel.Application> applications, List<DbModel.Environment> environments)
+        where T : Configuration, new()
+    {
+        return new T
         {
             HeaderId = dbConfiguration.HeaderId,
             Id = dbConfiguration.Id,
