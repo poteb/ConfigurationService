@@ -48,6 +48,15 @@ Approved by Paw, 2026-12-11:
 - After the fixes (local): .NET 859/859; e2e `revert.spec.ts` 10/10; `npm run check` 0 errors.
 - Shared step 2 again (after the step-3 fixes): TeamCity Admin API 110498 (#100) and Admin Client 110499 (#91) on 6c2a096: both green. Builds 110496/110497 on 8df180b were green too.
 - 2026-12-14, Paw, on the grade question (Fable finding 1): "Keep Trivial". `## Grade` stays Trivial; the Jira label stays `grade:trivial`. This is not the step-4 approval; the PR review is still open.
+- 2026-12-14, Paw ordered "deploy PR #222 to Test02" and "Yes, run the proof". This is not the step-4 approval; the PR review is still open.
+- Shared step 5 (deploy to test, by the parent session), 2026-12-14: head 7c1c7ca built: TeamCity Admin API #103 and Admin Client #97 green. Octopus: Admin API 0.1.0.103 (Releases-33170, Deployments-50629), then Admin Client 0.1.0.97 (Releases-33171, Deployments-50630) to Test02: both Success.
+- Shared step 6 (AI test, proof on Test02), 2026-12-14: PASS.
+  - Test configuration McpTest52 (TurplanService/Test02). Agent create through MCP `preview_change` + `apply_change`: v1 at 07:13:44Z. UI saves by Paw: v2 at 07:14:11Z ("ui"), v3 at 07:21:57Z ("ui2").
+  - MCP `get_configuration_history`: entry 991 `savedUtc` 07:13:44.04Z, `replacedUtc` 07:14:11.75Z, author "Paw (token: Claude)", note "DARK-52 Test02 proof: agent save"; entry 992 `savedUtc` 07:14:11.73Z, `replacedUtc` 07:21:57.24Z, author Paw. The time of each entry is its own save.
+  - Admin UI Version history (checked by Paw): the rows show 8:13:44 AM (Paw (token: Claude)), 8:14:11 AM (Paw), current 8:21:57 AM: match. The 12-hour "AM" format comes from the browser locale; out of scope (separate locale date-format docket).
+  - `preview_revert` 991 + `apply_change`: v4 at 07:24:07Z, note "Revert to 991 (2026-12-14 07:13:44Z)": the agent save time, not the replaced time.
+  - Live entries from before script 22 show `savedUtc` null, as designed.
+  - Paw deletes McpTest52 in the admin UI afterwards.
 - Workflow feedback:
   - Step 2 (TeamCity build): the VCS trigger did not build the PR branch; the agent queued the builds by hand through the REST API. Propose: `df-add-docket` step 2 says how to start the build of a PR branch when no build runs (or the TeamCity trigger covers `feature/*`).
   - Step 3 (AI review): Fable flagged the grade as a blocker (contracts touched under Trivial), although the human set the grade with the contract change in the docket's In list. Propose: the review guide's grade check skips a grade that the human set with the scope written in the docket, or the grade definitions say that an additive contract field inside one repo's API and UI can be Trivial.
