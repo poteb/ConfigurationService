@@ -377,6 +377,9 @@ public class McpReadToolsTests
         StringAssert.Contains("plain-v2", plain.GetProperty("sections")[0].GetProperty("json").GetString());
         Assert.Greater(plain.GetProperty("historyId").GetInt32(), 0);
         Assert.IsTrue(plain.TryGetProperty("replacedUtc", out _));
+        Assert.AreEqual(JsonValueKind.String, plain.GetProperty("savedUtc").ValueKind);
+        Assert.LessOrEqual(plain.GetProperty("savedUtc").GetDateTime(), plain.GetProperty("replacedUtc").GetDateTime(),
+            "a state is saved before the next save replaces it");
 
         var encrypted = entries[1];
         Assert.IsTrue(encrypted.GetProperty("encrypted").GetBoolean());

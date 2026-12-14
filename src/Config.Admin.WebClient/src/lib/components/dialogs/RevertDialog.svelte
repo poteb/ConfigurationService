@@ -11,7 +11,6 @@
 		revertErrorMessage,
 		type Preview
 	} from '#lib/revert/preview.js';
-	import { formatUtc } from '#lib/tokens/tokens.js';
 	import { toast } from 'svelte-sonner';
 
 	/*
@@ -26,7 +25,8 @@
 	}: { headerId: string; onApplied: (version: number) => void | Promise<void> } = $props();
 
 	let open = $state(false);
-	let target = $state<{ historyId: number; replacedUtc: string } | null>(null);
+	/** `saved`: when the entry's state was saved (`savedPhrase`: `at <time>` or `before <time>`). */
+	let target = $state<{ historyId: number; saved: string } | null>(null);
 	let preview = $state<Preview | null>(null);
 	let error = $state('');
 	let loading = $state(false);
@@ -42,9 +42,9 @@
 		!loading && !applying && preview?.canApply === true && changeId !== null
 	);
 
-	export async function show(historyId: number, replacedUtc: string, expectedVersion: number) {
+	export async function show(historyId: number, saved: string, expectedVersion: number) {
 		const current = ++request;
-		target = { historyId, replacedUtc };
+		target = { historyId, saved };
 		preview = null;
 		changeId = null;
 		error = '';
@@ -79,7 +79,7 @@
 			error = revertErrorMessage(result.error);
 			return;
 		}
-		toast.success(`Reverted to the version replaced at ${formatUtc(target.replacedUtc)}`);
+		toast.success(`Reverted to the version saved ${target.saved}`);
 		// Keep the dialog open (busy) until the editor has reloaded the reverted version. A dialog
 		// closed meanwhile (request moved on) is not touched again.
 		const current = request;
@@ -103,7 +103,7 @@
 			<Dialog.Title>Revert to this version</Dialog.Title>
 			<Dialog.Description>
 				{#if target}
-					Revert the configuration to the version replaced at {formatUtc(target.replacedUtc)}.
+					Revert the configuration to the version saved {target.saved}.
 					The revert is saved as a new version; the history is kept.
 				{/if}
 			</Dialog.Description>

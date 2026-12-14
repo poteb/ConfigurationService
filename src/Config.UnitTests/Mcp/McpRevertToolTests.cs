@@ -250,7 +250,7 @@ public class McpRevertToolTests
         Assert.AreEqual(3, applied.GetProperty("version").GetInt32());
         var stored = await Stored(id);
         Assert.AreEqual("""{"Timeout":30}""", stored.Configurations.Single().Json);
-        var note = $"Revert to {historyId} ({DateTime.SpecifyKind(entryBefore.CreatedUtc, DateTimeKind.Utc):u})";
+        var note = $"Revert to {historyId} ({entryBefore.SavedUtc!.Value:u})";
         Assert.AreEqual(note, stored.ChangeNote);
         Assert.AreEqual("writer", stored.UpdatedBy);
         Assert.AreEqual("writer-agent", stored.UpdatedByToken);
@@ -429,6 +429,57 @@ public class McpRevertToolTests
         Assert.AreEqual("alice", entry.GetProperty("updatedBy").GetString());
         Assert.AreEqual(JsonValueKind.Null, entry.GetProperty("changeNote").ValueKind);
         Assert.IsTrue(entry.TryGetProperty("replacedUtc", out _));
+        Assert.IsTrue(entry.TryGetProperty("savedUtc", out _));
+    }
+
+    /// <summary>
+    /// DARK-52 proof (local): an agent save at t1, then a UI save at t2. The history entry of the agent's state has the
+    /// agent's save time t1 (not t2, when the UI save replaced it) next to the agent as author, in the revisions of the
+    /// UI and in <c>get_configuration_history</c>, and the note of a revert to that entry names t1.
+    /// </summary>
+    [Test]
+    public async Task AgentSaveThenUiSave_EntryOfTheAgentState_HasTheAgentSaveTime_AndTheRevertNoteNamesIt()
+    {
+        var id = Guid.NewGuid().ToString();
+        var name = Unique("Saved");
+        var s1 = Guid.NewGuid().ToString();
+        await Save(id, name, DbSection(s1, """{"A":1}"""));
+        var preview = await CallOk(_client, "preview_change", Args(("id", id), ("expectedVersion", 1), ("changeNote", "agent note"),
+            ("sections", new[] { new Dictionary<string, object?> { ["id"] = s1, ["isActive"] = true, ["applications"] = new[] { "Billing" }, ["environments"] = new[] { "test" }, ["json"] = """{"A":2}""" } })));
+        await CallOk(_client, "apply_change", Args(("changeId", preview.GetProperty("changeId").GetString())));
+        var t1 = DateTime.SpecifyKind((await Stored(id)).UpdateUtc, DateTimeKind.Utc);
+        await Task.Delay(50);
+        await Save(id, name, DbSection(s1, """{"A":3}"""));
+        var t2 = DateTime.SpecifyKind((await Stored(id)).UpdateUtc, DateTimeKind.Utc);
+        Assert.Greater(t2, t1);
+        var agentEntry = (await History(id)).First();
+        var replaced = DateTime.SpecifyKind(agentEntry.CreatedUtc, DateTimeKind.Utc);
+        Assert.GreaterOrEqual(replaced, t2, "the UI save at t2 replaced the agent's state");
+
+        // UI revisions: the agent's row has time t1, the agent as author and the agent's note.
+        var (status, revisions) = await Send(_ui, HttpMethod.Get, $"/Configurations/{id}/revisions");
+        Assert.AreEqual(HttpStatusCode.OK, status, revisions.ToString());
+        var row = revisions.GetProperty("entries")[0];
+        Assert.AreEqual(agentEntry.Id, row.GetProperty("historyId").GetInt32());
+        Assert.AreEqual("writer (token: writer-agent)", row.GetProperty("updatedBy").GetString());
+        Assert.AreEqual("agent note", row.GetProperty("changeNote").GetString());
+        Assert.AreEqual(t1, row.GetProperty("savedUtc").GetDateTime().ToUniversalTime());
+        Assert.AreEqual(replaced, row.GetProperty("replacedUtc").GetDateTime().ToUniversalTime());
+        StringAssert.EndsWith("Z", row.GetProperty("savedUtc").GetString());
+
+        // get_configuration_history: the same times.
+        var history = await CallOk(_client, "get_configuration_history", Args(("id", id)));
+        var mcpRow = history.GetProperty("entries")[0];
+        Assert.AreEqual(agentEntry.Id, mcpRow.GetProperty("historyId").GetInt32());
+        Assert.AreEqual("writer (token: writer-agent)", mcpRow.GetProperty("updatedBy").GetString());
+        Assert.AreEqual(t1, mcpRow.GetProperty("savedUtc").GetDateTime().ToUniversalTime());
+        Assert.AreEqual(replaced, mcpRow.GetProperty("replacedUtc").GetDateTime().ToUniversalTime());
+
+        // The revert note names t1.
+        var revert = await PreviewRevert(id, agentEntry.Id, 3);
+        Assert.IsTrue(revert.GetProperty("canApply").GetBoolean(), revert.ToString());
+        await CallOk(_client, "apply_change", Args(("changeId", revert.GetProperty("changeId").GetString())));
+        Assert.AreEqual($"Revert to {agentEntry.Id} ({t1:u})", (await Stored(id)).ChangeNote);
     }
 
     #endregion
@@ -460,7 +511,7 @@ public class McpRevertToolTests
         var s1 = Guid.NewGuid().ToString();
         var historyId = await TwoVersions(id, Unique("Vault"), new[] { DbSection(s1, "{\"P\":\"" + SecretValue + "\"}", encrypted: true) },
             new[] { DbSection(s1, """{"P":"rotated"}""", encrypted: true) });
-        var replaced = (await History(id)).Single().CreatedUtc;
+        var saved = (await History(id)).Single().SavedUtc!.Value;
 
         // The agent gets a refusal without the value; a token cannot use the Session endpoints.
         AssertRefused(await PreviewRevert(id, historyId, 2), "is encrypted");
@@ -487,7 +538,7 @@ public class McpRevertToolTests
         var raw = await conn.ExecuteScalarAsync<string>("SELECT [Json] FROM [Configurations] WHERE [Id] = @s1", new { s1 });
         StringAssert.DoesNotContain(SecretValue, raw, "stored encrypted");
 
-        var note = $"Revert to {historyId} ({DateTime.SpecifyKind(replaced, DateTimeKind.Utc):u})";
+        var note = $"Revert to {historyId} ({saved:u})";
         Assert.AreEqual(note, stored.ChangeNote);
         Assert.AreEqual("carol", stored.UpdatedBy);
         Assert.IsNull(stored.UpdatedByToken);

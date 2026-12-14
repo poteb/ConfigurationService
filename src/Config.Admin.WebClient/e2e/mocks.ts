@@ -114,7 +114,13 @@ export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolea
 
 export type MockRevisions = {
 	current: { version: number; updatedUtc: string; updatedBy: string; changeNote: string | null };
-	entries: { historyId: number; replacedUtc: string; updatedBy: string; changeNote: string | null }[];
+	entries: {
+		historyId: number;
+		savedUtc: string | null;
+		replacedUtc: string;
+		updatedBy: string;
+		changeNote: string | null;
+	}[];
 };
 
 export type MockToken = {

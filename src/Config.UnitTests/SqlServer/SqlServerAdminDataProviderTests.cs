@@ -919,6 +919,28 @@ public class SqlServerAdminDataProviderTests
     }
 
     [Test]
+    public async Task DeleteConfiguration_Soft_StampsUpdateUtc_SoTheDeletedStateInHistoryHasTheDeleteTime()
+    {
+        var header = NewHeader("h1", "Cfg");
+        await _sut.InsertConfiguration(header, CancellationToken.None, new SaveOptions { UpdatedBy = "alice" });
+        var saved = header.UpdateUtc;
+        await Task.Delay(20);
+
+        var before = DateTime.UtcNow;
+        _sut.DeleteConfiguration("h1", false, "jdoe");
+        var after = DateTime.UtcNow;
+        // A later legacy save of the header (an editor that still had it open) puts the deleted state in history.
+        await _sut.InsertConfiguration(NewHeader("h1", "Cfg"), CancellationToken.None, new SaveOptions { UpdatedBy = "alice" });
+
+        var deletedState = (await _sut.GetHeaderHistory("h1", 1, 10, CancellationToken.None)).First();
+        Assert.That(deletedState.Header.Deleted, Is.True);
+        Assert.That(deletedState.Header.UpdatedBy, Is.EqualTo("jdoe"));
+        Assert.That(deletedState.SavedUtc, Is.Not.Null);
+        Assert.That(deletedState.SavedUtc!.Value, Is.GreaterThan(saved), "not the time of the save before the delete");
+        Assert.That(deletedState.SavedUtc!.Value, Is.InRange(before, after));
+    }
+
+    [Test]
     public async Task GetHeaderHistory_EntriesCarryIdCreatedUtcAndAuthorOfTheirState_NoVersionInJson()
     {
         await _sut.InsertConfiguration(NewHeader("h1", "V1"), CancellationToken.None,
