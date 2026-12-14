@@ -1,33 +1,15 @@
 /** Pure helpers for the Access tokens page. */
 
+import { parseUtc } from '#lib/format/dateTime.js';
+
 export const TOKEN_NAME_MAX_LENGTH = 50;
 export const DEFAULT_EXPIRY_DAYS = 30;
 export const MAX_EXPIRY_DAYS = 90;
-
-/**
- * Parses a backend timestamp. The API serializes `DateTime` values that may lack a zone
- * designator; those are UTC, so a missing zone is read as UTC (not local time).
- */
-export function parseUtc(iso: string): number {
-	const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(iso);
-	return Date.parse(hasZone ? iso : `${iso}Z`);
-}
 
 /** True when the token expiry is at or before `now`. An unparseable date counts as expired. */
 export function isExpired(expiresUtc: string, now: Date = new Date()): boolean {
 	const expires = parseUtc(expiresUtc);
 	return Number.isNaN(expires) || expires <= now.getTime();
-}
-
-/** Formats a timestamp for display. */
-export function formatUtc(iso: string): string {
-	const ms = parseUtc(iso);
-	return Number.isNaN(ms) ? iso : new Date(ms).toLocaleString();
-}
-
-/** "never" when the token has not been used. */
-export function lastUsedLabel(lastUsedUtc: string | null | undefined): string {
-	return lastUsedUtc ? formatUtc(lastUsedUtc) : 'never';
 }
 
 /** The README section on connecting an AI agent (the repository's README on GitHub). */

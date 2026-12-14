@@ -11,6 +11,8 @@
 		revertErrorMessage,
 		type Preview
 	} from '#lib/revert/preview.js';
+	import DateTime from '#lib/components/DateTime.svelte';
+	import { savedPhrase, type EntryTimes } from '#lib/revert/times.js';
 	import { toast } from 'svelte-sonner';
 
 	/*
@@ -25,8 +27,8 @@
 	}: { headerId: string; onApplied: (version: number) => void | Promise<void> } = $props();
 
 	let open = $state(false);
-	/** `saved`: when the entry's state was saved (`savedPhrase`: `at <time>` or `before <time>`). */
-	let target = $state<{ historyId: number; saved: string } | null>(null);
+	/** `times`: when the entry's state was saved (or, when not known, replaced). */
+	let target = $state<{ historyId: number; times: EntryTimes } | null>(null);
 	let preview = $state<Preview | null>(null);
 	let error = $state('');
 	let loading = $state(false);
@@ -42,9 +44,9 @@
 		!loading && !applying && preview?.canApply === true && changeId !== null
 	);
 
-	export async function show(historyId: number, saved: string, expectedVersion: number) {
+	export async function show(historyId: number, times: EntryTimes, expectedVersion: number) {
 		const current = ++request;
-		target = { historyId, saved };
+		target = { historyId, times };
 		preview = null;
 		changeId = null;
 		error = '';
@@ -79,7 +81,8 @@
 			error = revertErrorMessage(result.error);
 			return;
 		}
-		toast.success(`Reverted to the version saved ${target.saved}`);
+		const saved = savedPhrase(target.times);
+		toast.success(saved ? `Reverted to the version saved ${saved}` : 'Reverted to the earlier version');
 		// Keep the dialog open (busy) until the editor has reloaded the reverted version. A dialog
 		// closed meanwhile (request moved on) is not touched again.
 		const current = request;
@@ -103,7 +106,13 @@
 			<Dialog.Title>Revert to this version</Dialog.Title>
 			<Dialog.Description>
 				{#if target}
-					Revert the configuration to the version saved {target.saved}.
+					{#if target.times.savedUtc}
+						Revert the configuration to the version saved at <DateTime value={target.times.savedUtc} />.
+					{:else if target.times.replacedUtc}
+						Revert the configuration to the version saved before <DateTime value={target.times.replacedUtc} />.
+					{:else}
+						Revert the configuration to this earlier version.
+					{/if}
 					The revert is saved as a new version; the history is kept.
 				{/if}
 			</Dialog.Description>

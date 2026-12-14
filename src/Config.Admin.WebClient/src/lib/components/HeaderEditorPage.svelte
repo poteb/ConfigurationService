@@ -15,6 +15,7 @@
 	import type { ParsedRef } from '#lib/refs/refGrammar.js';
 	import { clearPageError, setPageError } from '#lib/stores/pageError.svelte.js';
 	import { clearTestState, requestSectionTestRun } from '#lib/stores/testState.svelte.js';
+	import DateTime from './DateTime.svelte';
 	import ConfirmDialog from './dialogs/ConfirmDialog.svelte';
 	import DeleteDialog from './dialogs/DeleteDialog.svelte';
 	import DuplicateNameDialog from './dialogs/DuplicateNameDialog.svelte';
@@ -367,7 +368,7 @@
 					{/if}
 				</div>
 				<div class="flex items-center gap-4 text-sm">
-					<span class="text-muted-foreground">Created: {header.createdUtc ? new Date(header.createdUtc).toLocaleString() : '—'}</span>
+					<span class="text-muted-foreground">Created: <DateTime value={header.createdUtc} /></span>
 					<label class="flex items-center gap-2">
 						<Checkbox bind:checked={header.isActive} /> Active
 					</label>

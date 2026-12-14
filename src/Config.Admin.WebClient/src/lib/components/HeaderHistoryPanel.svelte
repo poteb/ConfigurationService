@@ -4,11 +4,11 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { authorLabel } from '#lib/revert/preview.js';
-	import { savedLabel, savedPhrase } from '#lib/revert/times.js';
-	import { formatUtc } from '#lib/tokens/tokens.js';
+	import { replacedNote } from '#lib/revert/times.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { untrack } from 'svelte';
+	import DateTime from './DateTime.svelte';
 	import RevertDialog from './dialogs/RevertDialog.svelte';
 
 	/*
@@ -111,7 +111,7 @@
 						{#if current}
 							<Table.Row data-testid="revision-current">
 								<Table.Cell class="font-medium">Current</Table.Cell>
-								<Table.Cell>{current.updatedUtc ? formatUtc(current.updatedUtc) : '—'}</Table.Cell>
+								<Table.Cell><DateTime value={current.updatedUtc} /></Table.Cell>
 								<Table.Cell>{authorLabel(current.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{current.changeNote ?? ''}</Table.Cell>
 								<Table.Cell class="text-muted-foreground">Version {current.version ?? 0}</Table.Cell>
@@ -120,8 +120,15 @@
 						{#each entries as entry (entry.historyId)}
 							<Table.Row data-testid="revision-entry">
 								<Table.Cell class="text-muted-foreground">Previous</Table.Cell>
-								<Table.Cell title={entry.replacedUtc ? `Replaced at ${formatUtc(entry.replacedUtc)}` : undefined}>
-									{savedLabel(entry)}
+								<!-- The saved time; the tooltip has its UTC value and the replaced time (DARK-52). -->
+								<Table.Cell>
+									{#if entry.savedUtc}
+										<DateTime value={entry.savedUtc} note={replacedNote(entry)} />
+									{:else if entry.replacedUtc}
+										before <DateTime value={entry.replacedUtc} note={replacedNote(entry)} />
+									{:else}
+										—
+									{/if}
 								</Table.Cell>
 								<Table.Cell>{authorLabel(entry.updatedBy)}</Table.Cell>
 								<Table.Cell class="whitespace-normal">{entry.changeNote ?? ''}</Table.Cell>
@@ -143,7 +150,11 @@
 											variant="outline"
 											disabled={!current}
 											onclick={() =>
-												dialog?.show(entry.historyId ?? 0, savedPhrase(entry), current?.version ?? 0)}
+												dialog?.show(
+													entry.historyId ?? 0,
+													{ savedUtc: entry.savedUtc, replacedUtc: entry.replacedUtc },
+													current?.version ?? 0
+												)}
 										>
 											Revert to this version
 										</Button>

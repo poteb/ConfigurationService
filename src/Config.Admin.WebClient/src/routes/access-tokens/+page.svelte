@@ -7,6 +7,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import ConfirmDialog from '#lib/components/dialogs/ConfirmDialog.svelte';
+	import DateTime from '#lib/components/DateTime.svelte';
 	import TokenValueDialog from '#lib/components/dialogs/TokenValueDialog.svelte';
 	import {
 		createToken,
@@ -23,9 +24,7 @@
 		MAX_EXPIRY_DAYS,
 		README_CONNECT_AGENT_URL,
 		claudeMcpAddCommand,
-		formatUtc,
 		isExpired,
-		lastUsedLabel,
 		validateExpiryDays,
 		validateTokenName
 	} from '#lib/tokens/tokens.js';
@@ -224,12 +223,12 @@
 									<Table.Cell class="font-medium">{token.name}</Table.Cell>
 									<Table.Cell>{token.scope}</Table.Cell>
 									<Table.Cell>
-										{formatUtc(token.expiresUtc)}
+										<DateTime value={token.expiresUtc} />
 										{#if isExpired(token.expiresUtc, now)}
 											<Badge variant="destructive" class="ml-2">Expired</Badge>
 										{/if}
 									</Table.Cell>
-									<Table.Cell>{lastUsedLabel(token.lastUsedUtc)}</Table.Cell>
+									<Table.Cell><DateTime value={token.lastUsedUtc} empty="never" /></Table.Cell>
 									<Table.Cell class="space-x-1 text-right">
 										<Button variant="outline" size="sm" onclick={() => openRegenerate(token)}>
 											Regenerate
@@ -270,7 +269,7 @@
 									<Table.Row>
 										<Table.Cell class="font-medium">{token.name}</Table.Cell>
 										<Table.Cell>{token.owner}</Table.Cell>
-										<Table.Cell>{lastUsedLabel(token.lastUsedUtc)}</Table.Cell>
+										<Table.Cell><DateTime value={token.lastUsedUtc} empty="never" /></Table.Cell>
 										<Table.Cell class="text-right">
 											<Button
 												variant="destructive"

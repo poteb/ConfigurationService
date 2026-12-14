@@ -107,10 +107,36 @@ export function makeFixtures() {
 		revertApply: { status: 200, body: { version: 5 } as unknown },
 		/** Bodies of POST Configurations/revert/apply. */
 		revertApplyRequests: [] as unknown[],
-		/** POST Configurations/history (section history) answer, as `history`. */
-		sectionHistory: [] as unknown[]
+		/** GET api/users. */
+		users: { users: [] as MockUser[], invites: [] as MockInvite[] },
+		/** POST Configurations/history (section History, any section) answer, as `history`. */
+		sectionHistory: [] as MockSectionHistoryEntry[]
 	};
 }
+
+export type MockUser = {
+	id: string;
+	username: string;
+	role: string;
+	deleted: boolean;
+	isGuest: boolean;
+	createdUtc: string;
+	lastLoginUtc: string | null;
+};
+
+export type MockInvite = { username: string; role: string; createdBy: string; expiresUtc: string };
+
+export type MockSectionHistoryEntry = {
+	createdUtc: string;
+	json: string;
+	applications: string;
+	environments: string;
+	/** DARK-50: the author and the change note of the state the entry holds. */
+	updatedBy?: string | null;
+	changeNote?: string | null;
+	/** Other section fields (headerId, id, flags) as the API sends them. */
+	[key: string]: unknown;
+};
 
 export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean };
 
@@ -261,7 +287,7 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			fixtures.createdUsers.push(body);
 			return json(sessionResponse(body.username, 'Admin', false));
 		}
-		if (path === '/api/users' && method === 'GET') return json({ users: [], invites: [] });
+		if (path === '/api/users' && method === 'GET') return json(fixtures.users);
 
 		if (path === '/Configurations' && method === 'GET')
 			return json({ configurations: fixtures.configurations });

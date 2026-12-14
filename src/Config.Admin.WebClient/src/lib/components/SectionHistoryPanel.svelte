@@ -2,6 +2,7 @@
 	import { getConfigurationHistory } from '#lib/api/adminApi.js';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DateTime from '#lib/components/DateTime.svelte';
 	import JsonEditor from '#lib/editor/JsonEditor.svelte';
 	import { namedItemsFromString } from '#lib/model/mappers.js';
 	import type { Section } from '#lib/model/types.js';
@@ -16,8 +17,8 @@
 		applications: string;
 		environments: string;
 		/**
-		 * The author of the state this entry holds (same form as the header Version history). Shown as
-		 * text in the trigger, not as an element: the trigger is a justify-between flex box.
+		 * The author of the state this entry holds (same form as the header Version history). Shown in
+		 * the one label span of the trigger: the trigger is a justify-between flex box.
 		 */
 		author: string;
 		changeNote: string;
@@ -61,10 +62,13 @@
 			{#each entries as entry, i (i)}
 				<Accordion.Item value={String(i)} data-testid="section-history-entry">
 					<Accordion.Trigger class="py-1 text-sm hover:no-underline">
-						{new Date(entry.createdUtc).toLocaleString()}
-						{#if entry.environments}&nbsp;· {entry.environments}{/if}
-						{#if entry.applications}&nbsp;· {entry.applications}{/if}
-						&nbsp;· {entry.author}
+						<!-- One label item: the trigger is a justify-between flex box (label + chevron). -->
+						<span data-testid="section-history-label">
+							<DateTime value={entry.createdUtc} />
+							{#if entry.environments}&nbsp;· {entry.environments}{/if}
+							{#if entry.applications}&nbsp;· {entry.applications}{/if}
+							&nbsp;· {entry.author}
+						</span>
 					</Accordion.Trigger>
 					{#if entry.changeNote}
 						<p class="pb-1 text-xs whitespace-pre-wrap text-muted-foreground" data-testid="section-history-note">{entry.changeNote}</p>

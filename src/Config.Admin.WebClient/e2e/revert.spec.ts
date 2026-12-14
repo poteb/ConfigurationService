@@ -89,22 +89,26 @@ test('a row shows when its state was saved (with the author and note of that sav
 	page
 }) => {
 	await openHistory(page);
-	const [saved, replaced, olderReplaced] = await page.evaluate(() =>
-		['2026-12-09T09:30:00Z', '2026-12-09T10:00:00Z', '2026-12-01T08:00:00Z'].map((iso) =>
-			new Date(Date.parse(iso)).toLocaleString()
-		)
-	);
+	// Dates are <time> elements (DARK-51); `datetime` is the UTC value of the shown time.
 	const agentRow = page.getByTestId('revision-entry').first();
 	await expect(agentRow).toContainText('anna (token: claude)');
 	await expect(agentRow).toContainText('Host moved');
-	await expect(agentRow).toContainText(saved);
-	await expect(agentRow).not.toContainText(replaced);
-	await expect(page.getByTestId('revision-entry').nth(1)).toContainText(`before ${olderReplaced}`);
+	const savedTime = agentRow.locator('time');
+	await expect(savedTime).toHaveCount(1);
+	await expect(savedTime).toHaveAttribute('datetime', '2026-12-09T09:30:00.000Z');
+	// The replaced time is in the tooltip only.
+	await expect(savedTime).toHaveAttribute('title', /\nReplaced at .+ \(2026-12-09T10:00:00\.000Z\)$/);
+	const saved = (await savedTime.textContent()) ?? '';
+
+	const olderRow = page.getByTestId('revision-entry').nth(1);
+	await expect(olderRow.locator('time')).toHaveAttribute('datetime', '2026-12-01T08:00:00.000Z');
+	const olderReplaced = (await olderRow.locator('time').textContent()) ?? '';
+	await expect(olderRow).toContainText(`before ${olderReplaced}`);
 
 	await agentRow.getByRole('button', { name: 'Revert to this version' }).click();
-	await expect(page.getByRole('dialog')).toContainText(
-		`Revert the configuration to the version saved at ${saved}.`
-	);
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText(`Revert the configuration to the version saved at ${saved}.`);
+	await expect(dialog.locator('time')).toHaveAttribute('datetime', '2026-12-09T09:30:00.000Z');
 });
 
 test('revert shows the preview diff and applies it', async ({ page }) => {
