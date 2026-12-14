@@ -90,6 +90,12 @@ Located in `src/Config.Middleware/`:
 - Test project: `src/Config.UnitTests/`
 - Coverage collector: coverlet
 
+### Admin WebClient tests (agents)
+
+- **e2e port**: `playwright.config.ts` starts `npm run dev` on the fixed port 5071 with `reuseExistingServer: true`, so a dev server of another worktree on 5071 makes the run test that worktree's code. Run e2e on a free port of your own: an uncommitted copy of the config with that port in `baseURL` and `webServer.port`, `webServer.command: 'npx vite dev --port <port>'` and `reuseExistingServer: false`, then `npx playwright test --config <copy>`. Keep the copy out of your commits.
+- **Cold start**: the first e2e test of a run can time out while the dev server compiles (seen: `access-tokens.spec.ts`, the configuration list). Run the full suite with `--retries=1`; a first test that passes on the retry is this known cold start.
+- **`Intl` text in unit tests**: the exact `Intl.DateTimeFormat` text depends on the ICU version of the runtime, and the build agents have other Node versions than your machine. Pin exact text only for the locales of the proof (for example `da-DK`, `en-US`); for other locales compare with the runtime `Intl` output (see `src/Config.Admin.WebClient/src/lib/format/dateTime.test.ts`).
+
 ## Code Conventions
 
 - Root namespace and assembly name: `pote.[ProjectName]` (e.g., `pote.Config.Api`)
