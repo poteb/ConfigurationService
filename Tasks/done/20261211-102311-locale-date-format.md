@@ -1,7 +1,7 @@
 # Locale Date Format
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -58,6 +58,17 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
     - `e2e/date-format.spec.ts`: fixtures with `savedUtc`; expects the saved time, the tooltip note, `before …`, and the new dialog/toast texts; a `title` may have a note line after the UTC ISO value (`datetime` is the ISO value alone).
   - Checks after the merge (local, own Vite port 5181): `npm run check` 0 errors (2 old warnings); `npm test` 16 files, 135 passed; `npm run build` done; Proof 1 grep: no hits; e2e `date-format` + `revert`: 18 passed; full e2e (`--workers=1 --retries=1`): 55 passed, 1 flaky (the same cold-start test `access-tokens.spec.ts:38`). .NET: the merged .NET files equal `main` (no diff to `a513fc2`), so `dotnet test` did not run.
   - Merge commit `0dce6d6`, pushed. TeamCity build 98 (queued by hand on BuildSrv04; the VCS trigger again did not start one): SUCCESS.
+- Developer decision (Paw, 2026-12-14, via the coordinator), quoted: "I need you to merge it all together and get it released."
+  - This is the shared step 4 approval of PR #223 and the step 8 prod order for DARK-50 and DARK-51: merge before prod (step 9). The prod release is built from `main` after both PRs are merged, by the main session.
+  - The developer skipped the step 7 human test.
+  - The developer did not take up the offer of a Fable + Sol review of the merge changes (the DARK-52 and DARK-50 merges); no new AI review round.
+  - Sol's raw-UTC change-note finding stays out of scope; the main session handles a follow-up issue.
+- Merge of `main` (2026-12-14): `git merge` of `1b70607` (DARK-50 #224, section History shows author and change note). No rebase, no force-push.
+  - Conflict: `e2e/mocks.ts` (`sectionHistory` fixture: typed in this PR, `unknown[]` in DARK-50). Resolved: typed `MockSectionHistoryEntry` with DARK-50's `updatedBy` and `changeNote` (and the other section fields). `SectionHistoryPanel.svelte` merged without markers: DARK-50's author, note and `data-testid="section-history-entry"` kept, with this PR's `DateTime`.
+  - Main-session finding (fixed): the `<time>` element made the date a separate flex item in the `justify-between` `Accordion.Trigger`. The trigger label (date, environments, applications, author) is now one `<span data-testid="section-history-label">`. Visual check (Playwright screenshot): one label `6/15/26 11:30:00 PM · Test · DemoApp · Paw (token: Claude)`, chevron on the right, note under it. Note: without the span the text also stayed together in the screenshot, because the chevron icon has `ml-auto` (it takes the free space); the span keeps the layout safe if the icon classes change. The date e2e now checks the layout (one label item besides the chevron icons, text right after the date).
+  - Checks (local, own Vite port 5181): `npm run check` 0 errors (2 old warnings); `npm test` 16 files, 135 passed; Proof 1 grep: no hits; e2e `date-format` + `revert` + `section-history`: 20 passed; full e2e (`--workers=1 --retries=1`): 57 passed, 1 flaky (the same cold-start test `access-tokens.spec.ts:38`). .NET: the merged .NET files equal `main` (no diff to `1b70607`), so `dotnet test` did not run.
+  - Merge commit `06b0b67`.
+- Closing note (2026-12-14): done. Plan approved, implemented, local proof passed (Proof 1, Proof 2), PR #223 approved by the developer, merge before prod. Proof 3 (Test02, Danish browser) and the prod verification follow after the release from `main` (DARK-50 + DARK-51); results go to Jira DARK-51 (PR #223).
 - Workflow feedback:
   - Implementation: unit tests that pin exact `Intl` text for a locale depend on the ICU version of the build agent. Proposed rule (repo AGENTS.md / review guide): pin exact `Intl` strings only for the locales in the proof; for others, compare with the runtime `Intl` output.
   - Build step: the VCS trigger did not pick up this branch, and agent BuildSrv06 cannot build the WebClient (Node 22.16, no git). Proposed change: an agent requirement (Node >= 22.17) on the Svelte build config, or update BuildSrv06.
@@ -66,6 +77,3 @@ Approved by Paw, 2026-12-11: (1) `git grep -n "toLocale" src/Config.Admin.WebCli
   - e2e step: the first test of a run is flaky on a cold dev server (5 s expect timeout). Proposed change (repo): a warm-up in `globalSetup`, or `npm run build` + `vite preview` for e2e.
 
 ## Questions
-- Step: shared step 4, human review of PR #223 (https://github.com/poteb/ConfigurationService/pull/223). Branch: `feature/DARK-51-locale-date-format`, head `ddbf0e9` (build 96 green). Plan: `docs/plans/2026-12-11-locale-date-format-plan.md`.
-  1. Review and approve the PR, or give changes. AI review triage (Fable + Sol): 2 fixed (separator words kept for `bg`/`mk`; Revert dialog text when the date is empty); 1 rejected (question 2). Since the review: `main` (DARK-52) merged in, conflicts resolved (see Notes, "Merge of `main`"); the Time cell tooltip now has the UTC value and "Replaced at …".
-  2. Sol's rejected blocker: the Version history shows server-written change notes such as `Revert to 7 (2026-03-04 05:06:07Z)` (raw UTC). The note is stored text from the Admin API (`RevertBuilder.ChangeNote`), also used by the audit log and agents. Keep it out of scope (a follow-up Jira issue if you want it), or change it in this PR (client parses the note pattern, or an API change)? Recommendation: out of scope, follow-up issue.
