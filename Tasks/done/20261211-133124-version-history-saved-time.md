@@ -1,7 +1,7 @@
 # Version History Saved Time
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Trivial
@@ -57,10 +57,12 @@ Approved by Paw, 2026-12-11:
   - `preview_revert` 991 + `apply_change`: v4 at 07:24:07Z, note "Revert to 991 (2026-12-14 07:13:44Z)": the agent save time, not the replaced time.
   - Live entries from before script 22 show `savedUtc` null, as designed.
   - Paw deletes McpTest52 in the admin UI afterwards.
+- 2026-12-14, Paw: "merge PR #222". This is the step-4 approval and the step-8 order: merge now, before any prod deploy; the parent session merges; no prod deploy is ordered yet.
+- Step 4 review result (parent session read the PR diff, 2026-12-14): no real findings. One nitpick, not reachable: the Revert dialog text would end "saved ." for an entry with no time at all; the API always gives `replacedUtc`.
+- Closed 2026-12-14 (Close before the merge), on the PR branch before the merge by the parent session. Pending: step 10 (prod deploy, when Paw orders it), step 11 (AI verification in prod) and step 12 (human verification). Their results, notes and later questions go to Jira DARK-52 (each entry names PR #222).
 - Workflow feedback:
   - Step 2 (TeamCity build): the VCS trigger did not build the PR branch; the agent queued the builds by hand through the REST API. Propose: `df-add-docket` step 2 says how to start the build of a PR branch when no build runs (or the TeamCity trigger covers `feature/*`).
   - Step 3 (AI review): Fable flagged the grade as a blocker (contracts touched under Trivial), although the human set the grade with the contract change in the docket's In list. Propose: the review guide's grade check skips a grade that the human set with the scope written in the docket, or the grade definitions say that an additive contract field inside one repo's API and UI can be Trivial.
   - Local proof: the full e2e suite could not run clean on a memory-starved machine (dev server and browser crashes). Propose: `df-subagent-brief` asks the agent to check free commit memory before e2e and to report a degraded machine early, instead of reruns.
 
 ## Questions
-- Step 4 (human review of the PR), branch `feature/DARK-52-version-history-saved-time`, PR #222 (https://github.com/poteb/ConfigurationService/pull/222). Please review the PR. Steps 5 and 6 (deploy to Test02, Test02 proof: pass) are done; see `## Notes`. After the approval: shared step 8 (prod order).
