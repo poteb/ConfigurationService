@@ -25,6 +25,8 @@ SET XACT_ABORT ON;
 DECLARE @Apply BIT = 0;                -- 0 = preview, no change; 1 = change the rows
 DECLARE @ToleranceSeconds INT = 300;   -- the state time is from the browser clock; must stay far below 3600
 
+DECLARE @Changed INT = 0;
+
 DROP TABLE IF EXISTS #States;
 DROP TABLE IF EXISTS #Migrated;
 
@@ -71,15 +73,18 @@ WHERE m.[Rule] IS NULL
 UPDATE #Migrated SET [NewUtc] = [NextUtc] WHERE [Rule] = 'guid' AND [SameTime] = 1 AND [NextUtc] < [OldUtc];
 
 IF @Apply = 1
+BEGIN
     UPDATE h SET [CreatedUtc] = m.[NewUtc]
     FROM [dbo].[ConfigurationHeaderHistory] h
     INNER JOIN #Migrated m ON m.[HistoryId] = h.[Id]
     WHERE m.[NewUtc] IS NOT NULL;
+    SET @Changed = @@ROWCOUNT;
+END;
 
 COMMIT TRANSACTION;
 
 IF @Apply = 1
-    PRINT 'APPLIED: the rows in result 2 are changed. Save result 2: it is the undo data.';
+    PRINT CONCAT('APPLIED: ', @Changed, ' row(s) changed. Save result 2: it is the undo data.');
 ELSE
     PRINT 'PREVIEW: nothing is changed. Set @Apply = 1 to change the rows.';
 

@@ -30,6 +30,13 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
 - "The section time is correct" (Task) is true only where the save also wrote the section time. Older sections keep an old time; that belongs to DARK-53.
 - AI plan review by Fable, 2026-12-15: no blocker, 2 should-fix, 7 nitpicks. All accepted, none rejected: a route for rows with no safe value; the complete decision in `HistoryTimes` with tests, and a run of the tool on a scratch database; the repeated autumn hour; the Copenhagen time zone name; spec text against script; "at most 1 second" in the proof; how the scratch copy and the sign-in work; the header comment of the tool. For the time zone on build agents, the plan uses the Windows name in both places instead of a fallback.
 - Answers by Paw, 2026-12-15. Plan: "Approve, preview default" (script 24 has `@Apply BIT = 0`, and the output says when it is a preview). Proof: "Approve" (local, then test, then prod; the AI does all checks; Paw runs the script on test and prod and gives the output; no separate human test). DARK-53: "Nothing".
+- Local proof, before the PR, 2026-12-15 (scratch databases on the local SQL Server; dropped after):
+  - (1) pass. Preview: 0 rows changed. `@Apply = 1`: 102 rows changed (36 time rows by -1 h, 45 by -2 h, 21 GUID rows to the derived time); the 2 SQL-provider rows did not change. Second run: 0 rows changed.
+  - (2) pass. Admin WebClient, one configuration: 5 summer changes (2023-08-22 to 2023-08-28) and 4 winter changes (2022-12-07 to 2023-02-21) show the same time in both panels (-28 ms to +925 ms). 3 of its 12 Version history rows have no section entry at that time.
+  - Extra: the corrected `Config.SqlMigration` (`--history-only`) and the script give the same time for 102 of 102 rows (at most 2 ms apart), and the script then changes 0 rows.
+  - The local `ConfigurationService` database is unchanged (same checksum before and after).
+- Build and tests, 2026-12-15: `Config.sln` and `Config.SqlMigration` build with 0 errors; 876 unit tests pass (13 new).
+- Deviation from the plan: `HistoryTimes` takes nullable state times, so that a file that is not readable is still copied, as before.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
