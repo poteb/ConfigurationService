@@ -754,8 +754,8 @@ The build output can be hosted on any static file server. A `web.config` with th
 
 Only for a SQL Server database that an older `Config.SqlMigration` filled from the file provider: its Version history shows "Replaced at" times that are 1 or 2 hours too late, or the time of the migration. `24_FixMigratedHistoryTimes.sql` corrects them. It does not depend on a deploy and is safe to run again.
 
-1. Run the script as it is. The default is a preview: it changes nothing and shows the rows that it would change, and the migrated rows with no safe value.
-2. Set `@Apply = 1` in the script and run it again. Save the output: it has the old value of each changed row.
+1. Run the script as it is. The default is a preview: it changes nothing and shows the rows that it would change, and the migrated rows with no safe value. Save the output: it has the old values, which a later run does not show again.
+2. Set `@Apply = 1` in the script and run it again. Save this output too.
 
 ### Docker Deployment (Optional)
 

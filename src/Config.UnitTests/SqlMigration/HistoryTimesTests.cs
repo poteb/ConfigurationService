@@ -88,6 +88,20 @@ public class HistoryTimesTests
         Assert.IsTrue(times.All(t => t!.Value.Kind == DateTimeKind.Utc));
     }
 
+    [TestCase("{\"CreatedUtc\":\"2023-02-21T09:48:55.04Z\"}", "2023-02-21T09:48:55.04", TestName = "State time with Z")]
+    [TestCase("{\"CreatedUtc\":\"2023-08-22T13:56:11.151+02:00\"}", "2023-08-22T11:56:11.151", TestName = "State time with an offset")]
+    [TestCase("{\"Name\":\"x\"}", null, TestName = "State without a time")]
+    [TestCase("{\"CreatedUtc\":\"0001-01-01T00:00:00Z\"}", null, TestName = "State with the default time")]
+    [TestCase("not json", null, TestName = "State that is not JSON")]
+    [TestCase("", null, TestName = "Empty state")]
+    public void ReadStateUtc(string json, string? expected)
+    {
+        var actual = HistoryTimes.ReadStateUtc(json);
+
+        Assert.AreEqual(expected == null ? (DateTime?)null : Utc(expected), actual);
+        Assert.IsTrue(actual == null || actual.Value.Kind == DateTimeKind.Utc);
+    }
+
     private static IReadOnlyList<DateTime?> Times(params (string FileName, string? StateUtc)[] history) =>
         HistoryTimes.ReplacedTimes(history.Select(h => (h.FileName, h.StateUtc == null ? (DateTime?)null : Utc(h.StateUtc))).ToList(), Current);
 

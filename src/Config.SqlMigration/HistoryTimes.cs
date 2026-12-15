@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Newtonsoft.Json;
 
 namespace pote.Config.SqlMigration;
 
@@ -25,6 +26,24 @@ public static class HistoryTimes
     {
         var stateTimes = history.Select(h => h.StateUtc).Append(currentStateUtc).OfType<DateTime>().ToList();
         return history.Select(h => ReplacedTime(h.FileName, h.StateUtc, stateTimes)).ToList();
+    }
+
+    /// <summary>
+    /// The header's own <c>CreatedUtc</c> (UTC) in a configuration file: the time of the save that made this state.
+    /// <c>null</c> when the file has none.
+    /// </summary>
+    public static DateTime? ReadStateUtc(string json)
+    {
+        try
+        {
+            var settings = new JsonSerializerSettings { DateTimeZoneHandling = DateTimeZoneHandling.Utc };
+            var createdUtc = JsonConvert.DeserializeObject<StateTime>(json, settings)?.CreatedUtc;
+            return createdUtc == default(DateTime) ? null : createdUtc;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static DateTime? ReplacedTime(string fileName, DateTime? stateUtc, List<DateTime> stateTimes)
@@ -51,4 +70,10 @@ public static class HistoryTimes
     }
 
     private static DateTime Utc(DateTime local, TimeSpan offset) => DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
+
+    // Not ConfigurationHeader: it has a default CreatedUtc, so a file without a time would look like it has one.
+    private sealed class StateTime
+    {
+        public DateTime? CreatedUtc { get; set; }
+    }
 }

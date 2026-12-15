@@ -127,8 +127,8 @@ The script text that Paw approved was in this place until commit `154b7b6`; now 
 Notes on the script:
 - It takes the same application lock as a configuration save, so no save can come between the read
   and the update.
-- `AT TIME ZONE` needs SQL Server 2016, and the JSON functions need compatibility level 130. With an
-  older level the script stops with an error and changes nothing.
+- The script needs SQL Server 2016 or later and database compatibility level 110 or higher
+  (`TRY_CONVERT`). With a lower level it stops with an error and changes nothing.
 - In the repeated autumn hour, `AT TIME ZONE` takes summer time. A row from the second pass does not
   match and is listed.
 
@@ -181,7 +181,7 @@ and write the results to the docket.
 
 ## Rollout (Paw runs the script by hand)
 
-1. Test: run the script as it is (preview). When result 3 has rows, stop and give the list to the AI; Paw then
+1. Test: run the script as it is (preview) and save the output (the undo data). When result 3 has rows, stop and give the list to the AI; Paw then
    decides: accept these rows as they are, or correct them by hand. Else set `@Apply = 1`,
    run it, save the output, and run it again (0 changed).
 2. The AI checks the output and the Admin WebClient on test.

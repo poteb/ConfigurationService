@@ -181,8 +181,8 @@ async Task MigrateData(bool historyOnly = false)
             snapshots.Add((Path.GetFileNameWithoutExtension(historyFile), await File.ReadAllTextAsync(historyFile)));
 
         var replacedTimes = HistoryTimes.ReplacedTimes(
-            snapshots.Select(s => (s.FileName, ReadStateUtc(s.Json))).ToList(),
-            ReadStateUtc(await File.ReadAllTextAsync(file)));
+            snapshots.Select(s => (s.FileName, HistoryTimes.ReadStateUtc(s.Json))).ToList(),
+            HistoryTimes.ReadStateUtc(await File.ReadAllTextAsync(file)));
 
         for (var i = 0; i < snapshots.Count; i++)
         {
@@ -303,19 +303,4 @@ async Task MigrateData(bool historyOnly = false)
     Console.WriteLine($"ApiKeys:              {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ApiKeys]")}");
     Console.WriteLine($"Settings:             {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Settings]")}");
     Console.WriteLine($"ConfigHistory:        {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationHeaderHistory]")}");
-}
-
-// The header's own CreatedUtc (UTC): the time of the save that made this state. null when the file has none.
-static DateTime? ReadStateUtc(string json)
-{
-    try
-    {
-        var settings = new JsonSerializerSettings { DateTimeZoneHandling = DateTimeZoneHandling.Utc };
-        var createdUtc = JsonConvert.DeserializeObject<ConfigurationHeader>(json, settings)?.CreatedUtc;
-        return createdUtc == default(DateTime) ? null : createdUtc;
-    }
-    catch (JsonException)
-    {
-        return null;
-    }
 }

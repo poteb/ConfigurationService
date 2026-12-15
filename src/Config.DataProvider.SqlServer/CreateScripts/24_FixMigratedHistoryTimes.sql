@@ -3,8 +3,10 @@
 --
 -- Run this script by hand, only on a database that Config.SqlMigration filled. Elsewhere it has no effect.
 --   1. Run it as it is. The default is a PREVIEW: it changes nothing and shows what it would change.
+--      Save result 2: it has the old value of each row that will change (the undo data).
 --   2. If the preview lists rows with no safe value (result 3), first decide what to do with them.
---   3. Set @Apply = 1 and run it again. Save result 2: it has the old value of each changed row.
+--   3. Set @Apply = 1 and run it again. Save result 2 of this run too. A later run does not show these
+--      old values again.
 -- It is safe to run again: a row that is already correct does not change.
 -- To undo: set [CreatedUtc] to [OldUtc] of result 2, by [Id] = [HistoryId].
 --
@@ -17,7 +19,9 @@
 --   The header CreatedUtc of a state is the time of the save that made it. So the next state of the same
 --   header tells when this state was replaced. A time row changes only when its converted time agrees with
 --   the next state; a guid row gets the time of the next state.
--- Needs SQL Server 2016 and database compatibility level 130 or higher.
+-- Result 3 can also have correct rows when the corrected Config.SqlMigration filled the database: a row that
+-- does not agree with the next state is listed in both cases.
+-- Needs SQL Server 2016 or later and database compatibility level 110 or higher (else: an error, no change).
 
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -40,7 +44,7 @@ IF @rc < 0 THROW 50055, 'Could not take the configuration write lock. Nothing wa
 -- Every known state of every header with its own time (header CreatedUtc = the time of the save that made the state).
 SELECT h.[Id] AS [HistoryId], h.[HeaderId], h.[CreatedUtc] AS [OldUtc],
        CASE WHEN j.[Raw] LIKE '%Z' OR j.[Raw] LIKE '%[+-][0-9][0-9]:[0-9][0-9]' THEN 1 ELSE 0 END AS [IsMigrated],
-       CAST(SWITCHOFFSET(TRY_CONVERT(DATETIMEOFFSET(7), j.[Raw]), '+00:00') AS DATETIME2(7)) AS [StateUtc]
+       NULLIF(CAST(SWITCHOFFSET(TRY_CONVERT(DATETIMEOFFSET(7), j.[Raw]), '+00:00') AS DATETIME2(7)), '00010101') AS [StateUtc]
 INTO #States
 FROM [dbo].[ConfigurationHeaderHistory] h
 CROSS APPLY (SELECT CASE WHEN ISJSON(h.[Content]) = 1 THEN JSON_VALUE(h.[Content], '$.CreatedUtc') END AS [Raw]) j
