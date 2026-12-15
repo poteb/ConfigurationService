@@ -36,8 +36,8 @@ the current `ConfigurationHeaders` row.
 2. *Already correct*: the stored value is within 5 minutes of the next state's time. No change.
 3. *GUID row*: not 1 or 2, and the value has a fraction of a second (or is within 60 s of such a
    row: about 1 of 300 run times falls on a whole second). It gets the next state's time.
-4. *No safe value*: no match, or two states of the header have the same time. No change; the script
-   lists the row.
+4. *No safe value*: no match, or (GUID row) two states of the header have the same time. No change;
+   the script lists the row.
 
 **Guard for a second run.** Rule 1 is the guard: a corrected row agrees with the next state, so a
 second conversion would be 1-2 h wrong and cannot match. No marker column or table is necessary.
@@ -60,7 +60,9 @@ the correct source.
 | Prototype edge cases | Whole-second GUID row, whole-second SQL-provider row, `+02:00` text, equal times, missing next state, text that is not JSON, ambiguous autumn hour, empty tables: each as the rule says |
 
 Not checked: the test and prod databases (no access to the raw rows). The preview (`@Apply = 0`)
-shows the counts there before a change. A missing history file between a GUID row and the next known
+shows the counts there before a change. One case of rule 4 is known from the code: the state before a
+soft delete (`_deleted` in the file name) of a header that was made again with the same id. Its next
+state has the time of the restore, so the row does not match and is listed (0 locally). A missing history file between a GUID row and the next known
 state cannot be found from the database: that row would get a later time than the real one, but
 still a better one than the run time.
 
@@ -85,8 +87,9 @@ formatter, the file provider's file names, the order of `GetConfigurationHistory
 6. **Proof** (proposed; waits for Paw), run by the AI only:
    - (1) Before/after SELECT: each migrated row with a time in its file name moves by exactly -1 h or
      -2 h, GUID rows get the derived time, other rows do not change, and a second run changes 0 rows.
-   - (2) In the Admin WebClient, the Version history and the section History show the same time (to the
-     second) for one migrated change, one in summer and one in winter.
+   - (2) In the Admin WebClient, the Version history and the section History show the same time (at most
+     1 second apart: the file name has no milliseconds) for one migrated change, one in summer and one
+     in winter.
    - Where: (1) and (2) local, on a scratch copy of the local database. Test and prod: Paw runs the
      script by hand and gives the printed results to the AI for (1); the AI does (2) read only. Choose
      changes where the save also wrote the section time (23 of 81 locally); for the others, the old
@@ -146,7 +149,7 @@ SELECT NULL, [Id], NULL, 0, [CreatedUtc] FROM [dbo].[ConfigurationHeaders];
 SELECT s.[HistoryId], s.[HeaderId], s.[OldUtc], s.[StateUtc],
        (SELECT MIN(o.[StateUtc]) FROM #States o WHERE o.[HeaderId] = s.[HeaderId] AND o.[StateUtc] > s.[StateUtc]) AS [NextUtc],
        (SELECT COUNT(*) FROM #States o WHERE o.[HeaderId] = s.[HeaderId] AND o.[StateUtc] = s.[StateUtc]) AS [SameTime],
-       CAST(s.[OldUtc] AT TIME ZONE 'Central European Standard Time' AT TIME ZONE 'UTC' AS DATETIME2(7)) AS [ConvertedUtc],
+       CAST(s.[OldUtc] AT TIME ZONE 'Romance Standard Time' AT TIME ZONE 'UTC' AS DATETIME2(7)) AS [ConvertedUtc],
        CAST(NULL AS DATETIME2(7)) AS [NewUtc],
        CAST(NULL AS VARCHAR(20)) AS [Rule]
 INTO #Migrated
@@ -201,44 +204,55 @@ Notes on the script:
 
 ### Step 2 — the migration tool (TDD)
 
-`HistoryTimes` (pure, no I/O), with the tests first:
+`HistoryTimes` (pure, no I/O) makes the complete decision for one header, with the tests first:
 
 ```csharp
 public static class HistoryTimes
 {
-    /// The UTC time in a history file name (Danish local time), or null for a GUID name.
-    public static DateTime? FromFileName(string fileNameWithoutExtension);
-
-    /// The replaced time of a state: the smallest time in allStateTimes later than stateUtc;
-    /// null when there is none or when two states have the time stateUtc.
-    public static DateTime? FromNextState(DateTime stateUtc, IReadOnlyCollection<DateTime> allStateTimes);
+    /// The replaced time (UTC) of each history file of one header, in the order of the input.
+    /// null = no safe value. currentStateUtc: the header CreatedUtc of the current file.
+    public static IReadOnlyList<DateTime?> ReplacedTimes(
+        IReadOnlyList<(string FileName, DateTime StateUtc)> history, DateTime currentStateUtc);
 }
 ```
 
-Tests: winter name (-1 h), summer name (-2 h), `_deleted` name, GUID name → null, a name in the
-repeated and in the skipped hour (no exception), next state, no next state, equal times.
+- Time name: Danish time to UTC. In the repeated autumn hour it takes the offset that is nearest to
+  the next state's time, or standard time when there is no next state.
+- GUID name: the smallest state time later than its own; null when there is none or when two states
+  have its time.
 
-`Program.cs`: for each header, read the header `CreatedUtc` of all history files and of the current
-file, then `createdUtc = FromFileName(name) ?? FromNextState(...) ?? DateTime.UtcNow`, with a warning for
-the last case. Time zone: `Europe/Copenhagen` (works on Windows and Linux in .NET 10), with
-`GetUtcOffset`, which does not throw for a skipped hour. Done: tests green, the tool builds. The tool
-itself is not run: its target is the fixed local database name.
+Tests: winter name (-1 h), summer name (-2 h), `_deleted` name, GUID name with a GUID, a time and the
+current state as the next state, files not in time order, no next state, equal times, both passes of
+the repeated hour, and a name in the skipped hour (no exception).
+
+`Program.cs` does only I/O: it reads the files of a header, calls `ReplacedTimes`, inserts the rows, and
+for null stores `DateTime.UtcNow` with a warning. Time zone: `Romance Standard Time` (Copenhagen; the
+same name as in the script, and it is always present on the Windows build agents), with
+`GetUtcOffset`, which does not throw for a skipped hour. Done: tests green, the tool builds.
 
 ### Step 3 — docs
 
 README, after "Upgrading to the MCP version": run `24_FixMigratedHistoryTimes.sql` once on a database
 that `Config.SqlMigration` filled; preview first; keep the output. CLAUDE.md: one line for script 24.
-`Program.cs` header comment: the script range. Done: the text agrees with the script.
+`Program.cs` header comment: the script range,
+and that a full migration also runs script 24, with no effect on the empty history table. Done: the text agrees with the script.
 
 ### Step 4 — local proof, self-review, PR
 
-Scratch copy of the complete local database: run proof (1), then start the Admin API and the WebClient
-against it for proof (2). Stop both and drop the scratch database. Write the result to the docket.
+Scratch database: run CreateScripts 01-23, then copy the rows of the local database with
+`INSERT … SELECT`, but not `Users` (no backup file on disk: the rows can hold credentials). Run proof
+(1). Then start the Admin API with `SqlServer__ConnectionString` set to the scratch database, and the
+WebClient, for proof (2). Sign in with the seeded `guest` user and make a test admin in the scratch
+database only. Also run the tool's `--history-only` mode into a second, empty scratch database from a
+temporary local edit of the two constants (not committed), and compare: the times must be equal to the
+result of the script (time rows exact, GUID rows within 10 ms). Stop the servers, drop both databases,
+and write the results to the docket.
 
 ## Rollout (Paw runs the script by hand)
 
-1. Test: run with `@Apply = 0`, look at the counts and at result 3; run with `@Apply = 1`; save the
-   output; run again (0 changed).
+1. Test: run with `@Apply = 0`. When result 3 has rows, stop and give the list to the AI; Paw then
+   decides: accept these rows as they are, or correct them by hand. Else run with `@Apply = 1`, save the
+   output, and run again (0 changed).
 2. The AI checks the output and the Admin WebClient on test.
 3. Prod: the same steps after the prod order. The script does not depend on a deploy: no application
    code changes.
