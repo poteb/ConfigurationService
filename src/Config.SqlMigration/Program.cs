@@ -7,12 +7,15 @@
 // run once when switching the ConfigurationService from File to SqlServer mode.
 //
 // What it does:
-//   1. Runs the numbered CREATE scripts (01–14) from Config.DataProvider.SqlServer
-//      to ensure all tables exist (scripts use IF NOT EXISTS, so they are safe to re-run).
+//   1. Runs all the numbered CreateScripts from Config.DataProvider.SqlServer in order
+//      to ensure all tables exist. Script 24 is not a CREATE script: it corrects the history
+//      times that an older version of this tool stored. Its default is a preview, so it has
+//      no effect here, and the times that this version stores need no correction.
 //   2. Reads every entity from the file database directory and INSERTs it into SQL Server:
 //      - Applications, Environments
 //      - ConfigurationHeaders + Configurations + junction tables (apps/envs per config)
-//      - Configuration history snapshots (from {id}/history/*.txt subdirectories)
+//      - Configuration history snapshots (from {id}/history/*.txt subdirectories). The file
+//        names have Danish local time or a GUID; HistoryTimes gives the UTC time.
 //      - SecretHeaders + Secrets + junction tables
 //      - Settings, API Keys
 //   3. Prints a summary of row counts for verification.
@@ -36,6 +39,7 @@ using Microsoft.Data.SqlClient;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using pote.Config.DbModel;
+using pote.Config.SqlMigration;
 
 const string connectionString = "Data Source=.;Database=ConfigurationService;Integrated Security=true;Encrypt=False";
 const string fileDbPath = @"D:\ConfigurationDatabase";
@@ -172,19 +176,22 @@ async Task MigrateData(bool historyOnly = false)
         if (!Directory.Exists(historyDir)) continue;
 
         var historyFiles = Directory.GetFiles(historyDir, "*.txt").OrderBy(f => f).ToList();
+        var snapshots = new List<(string FileName, string Json)>();
         foreach (var historyFile in historyFiles)
+            snapshots.Add((Path.GetFileNameWithoutExtension(historyFile), await File.ReadAllTextAsync(historyFile)));
+
+        var replacedTimes = HistoryTimes.ReplacedTimes(
+            snapshots.Select(s => (s.FileName, ReadStateUtc(s.Json))).ToList(),
+            ReadStateUtc(await File.ReadAllTextAsync(file)));
+
+        for (var i = 0; i < snapshots.Count; i++)
         {
-            var historyJson = await File.ReadAllTextAsync(historyFile);
-            // Extract timestamp from filename for CreatedUtc (format: {id}_{yyyyMMddHHmmss}.txt or {id}_{yyyyMMddHHmmss}_deleted.txt)
-            var fileName = Path.GetFileNameWithoutExtension(historyFile);
-            var parts = fileName.Split('_');
-            DateTime createdUtc = DateTime.UtcNow;
-            if (parts.Length >= 2 && DateTime.TryParseExact(parts[1], "yyyyMMddHHmmss", null, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
-                createdUtc = parsed.ToUniversalTime();
+            if (replacedTimes[i] == null)
+                Console.WriteLine($"    Warning: no safe time for history file {snapshots[i].FileName}; the time of this run is stored");
 
             await conn.ExecuteAsync(
                 "INSERT INTO [ConfigurationHeaderHistory] ([HeaderId], [Content], [CreatedUtc]) VALUES (@HeaderId, @Content, @CreatedUtc)",
-                new { HeaderId = headerId, Content = historyJson, CreatedUtc = createdUtc });
+                new { HeaderId = headerId, Content = snapshots[i].Json, CreatedUtc = replacedTimes[i] ?? DateTime.UtcNow });
             historyCount++;
         }
     }
@@ -296,4 +303,19 @@ async Task MigrateData(bool historyOnly = false)
     Console.WriteLine($"ApiKeys:              {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ApiKeys]")}");
     Console.WriteLine($"Settings:             {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [Settings]")}");
     Console.WriteLine($"ConfigHistory:        {await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ConfigurationHeaderHistory]")}");
+}
+
+// The header's own CreatedUtc (UTC): the time of the save that made this state. null when the file has none.
+static DateTime? ReadStateUtc(string json)
+{
+    try
+    {
+        var settings = new JsonSerializerSettings { DateTimeZoneHandling = DateTimeZoneHandling.Utc };
+        var createdUtc = JsonConvert.DeserializeObject<ConfigurationHeader>(json, settings)?.CreatedUtc;
+        return createdUtc == default(DateTime) ? null : createdUtc;
+    }
+    catch (JsonException)
+    {
+        return null;
+    }
 }

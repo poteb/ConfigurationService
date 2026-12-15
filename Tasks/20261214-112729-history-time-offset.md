@@ -1,7 +1,7 @@
 # History Time Offset
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -17,7 +17,7 @@ On old history rows, the Admin WebClient shows two different times for the same 
 - Found during the DARK-50/51/52 release checks on Test02 and Production, 2026-12-14.
 
 ## Proof
-Proposed: run by the AI only (Paw, 2026-12-15: "Only AI check"). (1) Before/after SELECT: each migrated row with a time in its file name moves by exactly -1 h or -2 h, GUID rows get the derived time, other rows do not change, and a second run changes 0 rows. (2) In the Admin WebClient, the Version history and the section History show the same time (at most 1 second apart: the file name has no milliseconds) for one migrated change, one in summer and one in winter. Local where it can run, then test, then prod (read only).
+Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check"). (1) Before/after SELECT: each migrated row with a time in its file name moves by exactly -1 h or -2 h, GUID rows get the derived time, other rows do not change, and a second run changes 0 rows. (2) In the Admin WebClient, the Version history and the section History show the same time (at most 1 second apart: the file name has no milliseconds) for one migrated change, one in summer and one in winter. Local where it can run, then test, then prod (read only).
 
 ## Notes
 - Grade Major set by Paw, 2026-12-14. Filed only; do not start before Paw says so.
@@ -29,12 +29,10 @@ Proposed: run by the AI only (Paw, 2026-12-15: "Only AI check"). (1) Before/afte
 - Change from the grill: the GUID rule uses the **header** `CreatedUtc` of the next state, not the section's. Header time: 81 of 81 time rows match (-0.03 s to +0.93 s). Section time: 23 of 81.
 - "The section time is correct" (Task) is true only where the save also wrote the section time. Older sections keep an old time; that belongs to DARK-53.
 - AI plan review by Fable, 2026-12-15: no blocker, 2 should-fix, 7 nitpicks. All accepted, none rejected: a route for rows with no safe value; the complete decision in `HistoryTimes` with tests, and a run of the tool on a scratch database; the repeated autumn hour; the Copenhagen time zone name; spec text against script; "at most 1 second" in the proof; how the scratch copy and the sign-in work; the header comment of the tool. For the time zone on build agents, the plan uses the Windows name in both places instead of a fallback.
+- Answers by Paw, 2026-12-15. Plan: "Approve, preview default" (script 24 has `@Apply BIT = 0`, and the output says when it is a preview). Proof: "Approve" (local, then test, then prod; the AI does all checks; Paw runs the script on test and prod and gives the output; no separate human test). DARK-53: "Nothing".
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
 - AI plan review: the plan listed rows that the script cannot correct, but gave no next step for them. Proposal: a plan check "each row or case that is only listed has a route".
 
 ## Questions
-Step: human review of the plan (light mode step 5). Branch: `DARK-55-history-time-offset`. Document: `docs/plans/2026-12-15-history-time-offset-plan.md`.
-1. Do you approve the plan? It includes one change from your grill decision: the GUID rows get the next state's *header* time, not the *section* time.
-2. Do you approve the `Proposed:` proof, change it, or confirm `No proof` with a reason? The AI has no access to the test and prod databases. So for part (1) there, you run the script and give the printed output to the AI. The AI does part (2) read only.

@@ -54,7 +54,7 @@ cd src/Config.Admin.WebClient && npm run gen:api   # requires Admin API running
 
 ### Data provider abstraction
 - **Config.DataProvider.Interfaces** — `IDataProvider`, `IAdminDataProvider`, `IApplicationDataAccess`, `IEnvironmentDataAccess`, `ISecretDataAccess`, `IUserDataAccess`
-- **Config.DataProvider.SqlServer** — SQL Server provider (primary and default; Dapper + numbered `CreateScripts/`, deployed manually in order)
+- **Config.DataProvider.SqlServer** — SQL Server provider (primary and default; Dapper + numbered `CreateScripts/`, deployed manually in order). Script 24 is a data fix for databases that `Config.SqlMigration` filled; its default is a preview (`@Apply = 0`)
 - **Config.DataProvider.File** — File-based storage (legacy; no user storage — admin login requires SqlServer)
 
 Both APIs must point to the same database (`SqlServer:ConnectionString`) and use the same `EncryptionSettings.JsonEncryptionKey`.

@@ -25,6 +25,11 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- Config.SqlMigration is not in the solution, and a project reference would bring a second Program class. -->
+  <ItemGroup>
+    <Compile Include="..\Config.SqlMigration\HistoryTimes.cs" Link="SqlMigration\HistoryTimes.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Config.Admin.Api\Config.Admin.Api.csproj" />
     <ProjectReference Include="..\Config.DataProvider.File\Config.DataProvider.File.csproj" />
