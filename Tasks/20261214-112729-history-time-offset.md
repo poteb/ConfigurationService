@@ -1,7 +1,7 @@
 # History Time Offset
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -37,9 +37,19 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
   - The local `ConfigurationService` database is unchanged (same checksum before and after).
 - Build and tests, 2026-12-15: `Config.sln` and `Config.SqlMigration` build with 0 errors; 876 unit tests pass (13 new).
 - Deviation from the plan: `HistoryTimes` takes nullable state times, so that a file that is not readable is still copied, as before.
+- PR #228 (https://github.com/poteb/ConfigurationService/pull/228). TeamCity PR gate green on `9050a1b` (Admin Api #106, Admin Client Svelte #102) and, after the review fixes, on `017b252` (#107, #103).
+- AI PR review, 2026-12-15, input SHA `9050a1b`. No blocker. All findings accepted, none rejected:
+  - Neon (`gemini-4-neon`, Copilot CLI), should-fix: a file without `CreatedUtc` got the time of the run as its state time, because `ConfigurationHeader` has that default. Fixed. The new unit test for Fable's nitpick 4 found the same defect.
+  - Fable, 4 nitpicks: (1) save the undo data at the preview: text in the script and the README; (2) result 3 can contain correct rows on a database that the corrected tool filled: text in the script; (3) the stated compatibility level 130 was wrong: level 110 works (tested) and level 100 gives an error with no change (tested), text corrected; (4) `ReadStateUtc` is now in `HistoryTimes`, with 6 tests.
+  - Same reason as the Neon finding: a state time of `0001-01-01` now counts as no time, in the tool and in the script.
+- After the review fixes, 2026-12-15: local proof (1) and the tool comparison repeated with the same results (102 / 0 rows; 102 of 102 equal); 882 unit tests pass. Proof (2) was not repeated: no change after it touches the result of the script on this data.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
 - AI plan review: the plan listed rows that the script cannot correct, but gave no next step for them. Proposal: a plan check "each row or case that is only listed has a route".
+- Subagent brief: after `TaskStop` on `npm run dev` (Windows), the `vite` child process stayed on port 5071 and had to be stopped by its process id. Proposal: add "check the port after you stop a dev server" to `df-subagent-brief`.
+- `df-build-deploy` says no `Co-Authored-By` line in commits, but the harness and the dispatch prompt ask for it. The dispatch prompt was followed. Proposal: one rule in one place.
 
 ## Questions
+Step: human review of the PR (shared step 4). PR: https://github.com/poteb/ConfigurationService/pull/228. Branch: `DARK-55-history-time-offset`.
+1. Do you approve the PR? If not, what must change?
