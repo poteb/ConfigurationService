@@ -525,6 +525,16 @@ Claude Desktop's local MCP configuration starts stdio servers, so it reaches `/m
 - The connection runs from your machine, so the Admin API only needs to be reachable on your internal network.
 - Claude Desktop's built-in remote connectors are **not** supported: they connect from Anthropic's infrastructure and expect OAuth.
 
+### Install the agent skill
+
+The `configservice` skill tells an agent how to do configuration work with these tools: find which configuration owns a value, show the diff and wait for your approval before a change, and take a tested change to production. It is in [`skills/configservice`](skills/configservice/SKILL.md). Install it for Claude Code (needs Node.js):
+
+```bash
+npx skills@latest add poteb/ConfigurationService -g -a claude-code universal -s configservice -y
+```
+
+`universal` puts the files in `~/.agents/skills`, which other agents can share; the skill is tested with Claude Code only. The CLI sends anonymous usage data unless `DISABLE_TELEMETRY=1` is set. Start a new session after the installation. To update the skill, run `npx skills@latest update configservice -g`. The skill gives instructions only; the server rules in [What agents can and cannot do](#what-agents-can-and-cannot-do) apply with and without it.
+
 ### Tools
 
 Read tools (scope `read` or `read+write`):

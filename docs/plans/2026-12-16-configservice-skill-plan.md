@@ -42,6 +42,8 @@ command.
 
 ### Open points for the human review
 
+Approved by Paw, 2026-12-16, both as proposed.
+
 1. **Revert in production.** Decision 4 says "only after the same change is in test". A revert sets
    production back to a state that production had before, and is often urgent. Proposed: a
    `preview_revert` to a history entry in production needs the approval of the diff, but no test step.
@@ -57,7 +59,7 @@ command.
 5. The README command installs the skill after the merge.
 6. The proof passes.
 
-### Proof (proposed)
+### Proof (approved by Paw, 2026-12-16)
 
 - **P1, installation** (PR head): `npx skills@latest add <worktree path> --list`, and the same with
   `poteb/ConfigurationService@<PR head SHA>`, show only `configservice`. After the merge, the README

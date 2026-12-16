@@ -70,6 +70,7 @@ Both APIs must point to the same database (`SqlServer:ConnectionString`) and use
 - Agents authenticate with Personal Access Tokens (`cpat_…`, SHA-256 hash stored), valid only on `/mcp`; a Local-provider feature only (ADR-0006).
 - SQL Server `CreateScripts` 20–23 add the token table, `Environments.AgentsMayWrite`, the header `Version`/author columns and `AuditLog.TokenName`.
 - Integration tests (test host + C# MCP client over SQLite) live in `src/Config.UnitTests/Mcp/`; the change-flow unit tests in `src/Config.UnitTests/Changes/`.
+- The agent skill for this endpoint is `skills/configservice/SKILL.md` (public and generic: no company, server or application names). When a tool's name, arguments or rules change, update the skill in the same PR.
 
 ### Middleware (client-side NuGet packages)
 Located in `src/Config.Middleware/`:
