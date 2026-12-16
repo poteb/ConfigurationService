@@ -37,9 +37,10 @@ JSON path. For "who changed this" and "when", use `get_configuration_history`.
 
 The server hides encrypted content only. Other values arrive as stored, and some are passwords,
 tokens, keys or connection strings with a password. Write each of these as `(hidden)` in the chat,
-also in a diff, and tell the user that you hid it. Say only that the value is set or changed, also
-when you compare two environments. Keep it out of `changeNote`, which is stored in the history. Open
-a configuration whose name says that it holds credentials only when the task needs it.
+also in a diff, and tell the user that you hid it. Say only that the value is set or changed, with no
+comparison to another value (a "same as" also tells something about it). Keep it out of `changeNote`,
+which is stored in the history. Open a configuration whose name says that it holds credentials only
+when the task needs it.
 
 A new secret value goes into the secret store, which the user does in the admin page. The
 configuration then refers to it with `$refs:<name>#`. Ask the user to confirm that the secret covers
