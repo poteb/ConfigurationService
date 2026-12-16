@@ -29,3 +29,21 @@ the plan is the same.
 | Say that a revert keeps the active flag of the configuration and drops deleted applications | Sol (part) | That is the rule of the tool; its description and the preview show it. The skill does not repeat tool descriptions |
 | Keep each apply on the connection that made the `changeId` | Sol (part) | Another server does not know the `changeId` and refuses it |
 | The `universal` target is `~/.config/agents/skills` | Sol | A real installation with the README command in an empty home folder uses `~/.agents/skills`. The README no longer names the path |
+
+## Second round: Sol on the fixes (`430a710..16f1275`)
+
+4 blockers and 4 should-fix, all accepted. Most are fixes of the first round that were not exact enough.
+
+| Finding | Fix |
+|---|---|
+| The same version and diff can hide a new affected pair after an expired preview | The approval holds only when all of the new preview is the same, except `changeId` and the expiry time |
+| The approval can miss stored values and the pairs of an encrypted entry | *Show the preview* names the values before and after, and the applications and environments of each entry |
+| The agent can still ask for an existing production credential | It never asks for a credential value |
+| `resolve_configuration` could be the evidence that a change works in test | The evidence is the user or a check of the running application |
+| A mixed edit with an inactive production section is not split | The rule looks at the effects and at what is stored |
+| A revert with a diff that is too large cannot be split | It is for a human |
+| A change for some of the referring configurations still changes the owner | Change the value in those, leave the owner |
+| A `#path` can give another result than the full resolution | A `#path` is read from the stored JSON and cannot go through another `$ref` |
+
+Sol then confirmed the eight fixes and found one new conflict: the rule to make two previews also applied
+to a revert, which cannot be split. The rule now names `preview_change` only.

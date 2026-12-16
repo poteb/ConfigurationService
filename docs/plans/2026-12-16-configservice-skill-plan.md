@@ -134,6 +134,7 @@ puts the token in the client configuration, not in the chat.
 1. Find the configurations that the application starts from. In the application's own repo, the
    `$ref:` values in its `appsettings` files name them, and can take only a part (`#path`). Without
    the repo, use `list_configurations`, and ask the user when you cannot tell which ones apply.
+   A `#path` is read from the stored JSON, so it cannot go through another `$ref`.
 2. `resolve_configuration` gives the values that the server supplies for each of them. The
    application can still override a value locally.
 3. `get_configuration` gives the stored JSON. Follow each `$ref` to the configuration that **owns**
@@ -151,18 +152,18 @@ hid it. Say only that the value is set or changed, with no comparison to another
 also tells something about it). Open a configuration whose name says that it holds credentials only
 when the task needs it.
 
-A new secret value goes into the secret store, which the user does in the admin page. The
-configuration then refers to it with `$refs:<name>#`, so ask the user for the name of the secret, not
-for its value. Ask the user to confirm that the secret covers the application and the environment, and
-that the application resolves `$refs:` (an application that does not gets the reference as plain
-text).
+Never ask for a credential value, new or existing. It goes into the secret store, which the user does
+in the admin page, and the configuration refers to it with `$refs:<name>#`: ask for that name. Ask the
+user to confirm that the secret covers the application and the environment, and that the application
+resolves `$refs:` (an application that does not gets the reference as plain text). When the credential
+must stay in the configuration, the user changes it in the admin page.
 
 ## Change
 
 1. **Find the owner** of the value (see *Find and explain*) and run `find_references` on it. The
    sections of the owner and of the configurations that refer to it show who else gets the value.
-   Tell the user, and ask if all of them must change. When only one of the configurations that refer
-   to the owner must change, change the value there, not in the owner.
+   Tell the user, and ask if all of them must change. When only some of the configurations that refer
+   to the owner must change, change the value in those, and leave the owner as it is.
 2. **Read** the configuration with `get_configuration` just before the preview. Start from its full
    section list, keep each section's `id`, and change only what the request needs. A section applies
    to each of its applications in each of its environments, and sections are not merged. To change
@@ -171,17 +172,19 @@ text).
 3. **Preview** with `preview_change`. Write the reason in `changeNote`, with the issue key when
    there is one.
 4. **Show the preview** when `canApply` is true:
-   - the server, and each **stored edit**: the sections that you change, split, add or delete, also
-     inactive ones, which the diff does not show;
-   - the affected environments and each entry of the diff. An entry with `encrypted: true` has no
-     diff: name the configuration, and say that the effect is hidden;
+   - the server, and each **stored edit**: for each section that you change, split, add or delete,
+     its applications, its environments and the values before and after. Include inactive sections,
+     which `changes` does not show;
+   - each entry of `changes`: the configuration, its applications and environments, and its diff. An
+     entry with `encrypted: true` has no diff: say that the effect is hidden;
    - each effect that the user did not ask for.
 
    Then wait for the user's **approval of this preview**. For a production change, the gates in
    *Production* come first.
-5. **Apply** with `apply_change`. When only the 15 minutes passed, preview the same edit again; the
-   approval holds when the version and the diff are the same. When the apply is refused because
-   something changed, go back to step 2, and get a new approval.
+5. **Apply** with `apply_change`. When only the 15 minutes passed, preview the same edit again. The
+   approval holds when the new preview is the same in everything except `changeId` and the expiry
+   time. When something else is different, or the apply is refused because something changed, go back
+   to step 2, and get a new approval.
 6. **Check** with `resolve_configuration` for one pair of each entry in the preview's `changes`, and
    report the new version.
 
@@ -191,7 +194,8 @@ to get the new value.
 When a preview is refused, give the user the reason. You can correct your own input, a problem that
 your change adds, a version conflict, or a diff that is too large to show (split the change). Stop at
 the refusals that are for a human: "Agents may write" is off, the configuration is encrypted, all
-configurations are set to be encrypted, or the change affects too many configurations.
+configurations are set to be encrypted, the change affects too many configurations, or the diff of a
+revert is too large to show.
 
 ## Revert
 
@@ -211,18 +215,19 @@ when it changes what is stored for one, also in an inactive section. Before `app
 must pass:
 
 - **Tested**: the same change is applied in test **and** works there. The test configuration shows the
-  first; a check or the user tells you the second. Name the evidence. When the change is not in test,
-  make it there first. Only when it cannot exist in test, say why, and ask the user for an explicit
-  go-ahead without the test.
+  first. The user, or a check of the running application, tells you the second;
+  `resolve_configuration` does not, because the application can override the value or still run with
+  the old one. Name the evidence. When the change is not in test, make it there first. Only when it
+  cannot exist in test, say why, and ask the user for an explicit go-ahead without the test.
 - **Approved**: the user approves the production preview after you show it. A request such as "also
   do it in production" starts the work; it is not the approval.
 
 A `preview_revert` to a history entry needs the approval only. It cannot be split: when it affects
 test and production together, name both in the preview.
 
-When a `preview_change` affects test and production together, split the sections so that the test
-environments change first and everything that is stored for production stays the same. The production
-change is then a second preview with its own approval.
+When a `preview_change` is for test and production together, by its effects or by what it stores, make
+two previews. The first changes only the test environments and keeps everything that is stored for
+production. The second is the production change, with its own gates and approval.
 
 Make the production change from the **intent**, not from the test JSON: section ids, versions and
 many values are different there.
@@ -231,7 +236,8 @@ many values are different there.
    user what changed there and if it works.
 2. List each value in the change: the test value, the current production value and the proposed
    production value (*Sensitive values* applies). Hosts, URLs, databases, queues, accounts and limits
-   are often different. Ask the user for each production value that you cannot read from production.
+   are often different. Ask the user for each production value that you cannot read from production,
+   except credentials.
 3. Do *Change* from step 1 for production. Other configurations can refer to the owner there.
 ````
 
