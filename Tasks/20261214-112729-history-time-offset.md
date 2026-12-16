@@ -43,6 +43,8 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
   - Fable, 4 nitpicks: (1) save the undo data at the preview: text in the script and the README; (2) result 3 can contain correct rows on a database that the corrected tool filled: text in the script; (3) the stated compatibility level 130 was wrong: level 110 works (tested) and level 100 gives an error with no change (tested), text corrected; (4) `ReadStateUtc` is now in `HistoryTimes`, with 6 tests.
   - Same reason as the Neon finding: a state time of `0001-01-01` now counts as no time, in the tool and in the script.
 - After the review fixes, 2026-12-15: local proof (1) and the tool comparison repeated with the same results (102 / 0 rows; 102 of 102 equal); 882 unit tests pass. Proof (2) was not repeated: no change after it touches the result of the script on this data.
+- Human review of the PR (shared step 4), 2026-12-16. Paw: "Approve PR". This approves the PR review only. It is not a merge order and not a prod order.
+- Shared step 5 (deploy to test): no app deploy is necessary, because the PR changes no application code and no schema. The test step is script 24, which Paw runs by hand on the test database.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
@@ -51,5 +53,9 @@ Workflow feedback:
 - `df-build-deploy` says no `Co-Authored-By` line in commits, but the harness and the dispatch prompt ask for it. The dispatch prompt was followed. Proposal: one rule in one place.
 
 ## Questions
-Step: human review of the PR (shared step 4). PR: https://github.com/poteb/ConfigurationService/pull/228. Branch: `DARK-55-history-time-offset`.
-1. Do you approve the PR? If not, what must change?
+Step: shared steps 5 and 6 (test). Branch: `DARK-55-history-time-offset`. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`.
+1. Paw: run script 24 on the test database as it is (preview), and give the AI the output: the messages and results 1-3. Save the output: it is the undo data.
+   - Result 3 has rows: stop. Paw decides what to do with these rows before a run with `@Apply = 1`.
+   - Result 3 is empty: set `@Apply = 1`, run the script, then run it one more time. The last run must change 0 rows. Give the AI the output of both runs.
+
+After that, the AI checks the output and the two history panels in the Admin WebClient on test (read only).
