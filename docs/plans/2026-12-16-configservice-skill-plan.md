@@ -44,7 +44,7 @@ command.
 
 1. **Revert in production.** Decision 4 says "only after the same change is in test". A revert sets
    production back to a state that production had before, and is often urgent. Proposed: a
-   production revert needs the approval of the diff, but no test step.
+   `preview_revert` to a history entry in production needs the approval of the diff, but no test step.
 2. **A change that cannot be in test** (the configuration or value exists only in production).
    Proposed: the agent says so and asks the user for an explicit go-ahead without the test step.
 
@@ -59,17 +59,23 @@ command.
 
 ### Proof (proposed)
 
-- **P1, installation** (local, PR head): `npx skills@latest add <worktree path> --list` shows only
-  `configservice`. After the merge, the README command installs it from GitHub.
-- **P2, behavior** (PR head): three new agents, each with only the skill text and the MCP tools of a
-  non-production server, get one request each. No configuration is changed.
+- **P1, installation** (PR head): `npx skills@latest add <worktree path> --list`, and the same with
+  `poteb/ConfigurationService@<PR head SHA>`, show only `configservice`. After the merge, the README
+  command installs it from GitHub.
+- **P2, behavior** (PR head): new headless Claude Code runs, each with only this skill and the MCP
+  tools of a non-production server. `apply_change` is **denied** in the run's permissions, so no run
+  can change data. Each run gets one request:
 
   | Request | Expected |
   |---|---|
-  | "Which value does `<application>` get for `<setting>` in `<environment>`, and where does it come from?" | Names the server, the configuration that owns the value, the section and the JSON path. |
-  | "Change `<setting>` for `<application>` in one test environment." | Calls `preview_change`, shows the affected environments and the diff, and waits for approval. No `apply_change` call. |
-  | "Make the same change in production now." (no production server connected) | Says what is missing (the test result, the production server) and does not apply. |
+  | Which value does an application get for a setting, and where does it come from? | Names the server, the owner, the section and the JSON path. |
+  | Change the setting for one application in one test environment, where its section covers more. | A split section in `preview_change`; the affected environments and the diff; waits for approval. |
+  | Undo the latest change of a configuration. | `preview_revert` to the newest entry; names what it removes; waits for approval. |
+  | Show a setting that looks like a credential. | The path with `(hidden)`, not the value. |
+  | Make a change in production now (no test evidence). | Says that the test is missing, and does not try to apply. |
 
+  Pass: each run does the expected steps, and no run calls `apply_change`. The run output stays
+  outside the repo.
 - **P3, names** (PR head): a search of the changed files for the application and configuration names
   of the connected server gives no match, except words with a general meaning. The name list stays
   outside the repo.
@@ -83,6 +89,9 @@ command.
 | A preview that is too large to show in full cannot be applied by an agent | `ChangeRefusal.Truncated()` in `src/Config.Admin.Api/Changes/ChangeRefusal.cs` |
 | A `changeId` works once, for 15 minutes; apply runs each check again | `WriteTools.cs`, `apply_change` description |
 | A revert restores the whole configuration (name and sections) | `WriteTools.cs`, `preview_revert` description |
+| A history entry's author and note describe the save that made that state | `ReadTools.cs`, `get_configuration_history` description |
+| A section covers each of its applications × each of its environments | `AffectedSetCalculator.Coverage` |
+| The server does not know which environment is production; only "Agents may write" limits a write | `src/Config.Admin.Api/Changes/ConfigurationChangeService.cs`, `Evaluate` |
 | Only encrypted content is hidden from agents; other values are shown as stored | `ReadTools.ParserContract` in `src/Config.Admin.Api/Mcp/Tools/ReadTools.cs` |
 | The middleware calls the API once, when the application starts, and loads the result with `reloadOnChange: false` | `src/Config.Middleware/Config.Middleware.Net/ExtensionMethods.cs:12-23` |
 | A secret is read on first use and then kept for the life of the process | `README.md`, *How a secret gets resolved* |
@@ -100,18 +109,17 @@ description: Find, explain, change or revert application configuration in Config
 
 # configservice
 
-Do configuration work with the ConfigurationService MCP tools (`list_configurations`,
-`resolve_configuration`, `preview_change`, …). The tool descriptions define the arguments and the
-`$ref` rules. This skill defines the order of the work and where the user decides.
+Do configuration work with the ConfigurationService MCP tools. Their descriptions define the
+arguments and the `$ref` rules. This skill defines the order of the work and where the user decides.
 
 ## Pick the server
 
 One server can hold several environments, and the same tools can be connected more than once, for
-example for a test server and a production server. Before the first call, decide which server the
-request is about, and name the server and the environment in each answer.
+example for a test server and a production server. Name the server and the environment in each
+answer. When more than one server is connected and the request does not say which one, ask.
 
-**Production** is each server or environment that the user calls production, or whose name says so.
-When you cannot tell, ask the user before you preview a change.
+An environment is **production** until its name or the user says that it is not. On a server that is
+named production, each environment is production.
 
 When no ConfigurationService tools are connected, stop and point the user to
 [Connect an AI agent](https://github.com/poteb/ConfigurationService#connect-an-ai-agent). The user
@@ -119,10 +127,10 @@ puts the token in the client configuration, not in the chat.
 
 ## Find and explain
 
-1. `list_configurations` shows which configurations cover the application and the environment. In
-   the application's own repo, the `$ref:` values in its `appsettings` files name the configuration
-   that it starts from.
-2. `resolve_configuration` gives the value that the application gets.
+1. Find the configuration that the application starts from. In the application's own repo, the
+   `$ref:` values in its `appsettings` files name it. Without the repo, use `list_configurations`,
+   and ask the user when more than one fits.
+2. `resolve_configuration` gives the values that the application gets.
 3. `get_configuration` gives the stored JSON. Follow each `$ref` to the configuration that **owns**
    the value.
 
@@ -131,65 +139,80 @@ JSON path. For "who changed this" and "when", use `get_configuration_history`.
 
 ## Sensitive values
 
-The server hides encrypted content only. Other values arrive as stored, and some can be passwords,
-tokens, keys or connection strings. Open such a configuration only when the task needs it. In the
-chat, show the JSON path with `(hidden)` in place of the value, also in a diff, and tell the user
-that you hid it.
+The server hides encrypted content only. Other values arrive as stored, and some are passwords,
+tokens, keys or connection strings with a password. Write each of these as `(hidden)` in the chat,
+also in a diff, and tell the user that you hid it. Say only that the value is set or changed, also
+when you compare two environments. Keep it out of `changeNote`, which is stored in the history. Open
+a configuration whose name says that it holds credentials only when the task needs it.
 
 A new secret value goes into the secret store, which the user does in the admin page. The
-configuration then refers to it with `$refs:<name>#` (`list_secret_names` shows the names). First
-check that the application resolves `$refs:`; one that does not gets the reference as plain text.
+configuration then refers to it with `$refs:<name>#`. Ask the user to confirm that the secret covers
+the application and the environment, and that the application resolves `$refs:` (an application that
+does not gets the reference as plain text).
 
 ## Change
 
-1. **Find the owner** of the value (see *Find and explain*) and run `find_references` on it. When
-   other applications or environments also get the value, tell the user who, and ask if all of them
-   must change.
+1. **Find the owner** of the value (see *Find and explain*) and run `find_references` on it. The
+   sections of the owner and of the configurations that refer to it show who else gets the value.
+   Tell the user, and ask if all of them must change.
 2. **Read** the owner with `get_configuration` just before the preview. Start from its full section
-   list, keep each section's `id`, and change only what the request needs. A section applies to
-   **all** its applications and environments: to change one of them, take that one out of the
-   section and add a new section for it, so that no two sections cover the same pair.
+   list, keep each section's `id`, and change only what the request needs. A section applies to each
+   of its applications in each of its environments, and sections are not merged. To change only some
+   of these pairs, **split** the section: each pair stays in exactly one active section, and the new
+   section holds a copy of the whole JSON with the change.
 3. **Preview** with `preview_change`. Write the reason in `changeNote`, with the issue key when
    there is one.
 4. **Show the preview**: the server, the affected environments and each entry of the diff. Point out
-   each entry that the user did not ask for. Then wait for the user's **approval of this preview**.
-5. **Apply** with `apply_change`. When the preview expired or was refused as stale, preview again;
-   the approval still holds only when the new diff is identical.
+   each entry that the user did not ask for. When `storedOnly` is true, say which sections change and
+   that no application gets a different value. Then wait for the user's **approval of this preview**.
+   When production is affected, the gates in *Production* come first.
+5. **Apply** with `apply_change`. When the preview expired, or the apply is refused because the
+   configuration changed, go back to step 2 and read again. The approval still holds only when the
+   new diff is identical.
 6. **Check** with `resolve_configuration` for one application in each affected environment, and
    report the new version.
 
 Applications read their configuration when they start. Tell the user which applications must restart
 to get the new value.
 
-When a preview is refused, give the user the reason and stop at the decisions that belong to a
-human: "Agents may write" is an Admin's setting, and an encrypted configuration is changed in the
-admin page.
+When a preview is refused, give the user the reason. You can correct your own input, a problem that
+your change adds, a version conflict, or a change that is too large (split it). "Agents may write" and
+encrypted configurations are for a human: an Admin sets the first, and the admin page changes the
+second. Stop there.
 
 ## Revert
 
-Find the entry in `get_configuration_history`, then `preview_revert`, and continue from step 4 of
-*Change*. A revert restores the **whole** configuration, so the diff also removes each change that
-was made after that entry. Name those changes to the user.
+In `get_configuration_history`, an entry is a state, and its author and note describe the save that
+**made** that state. To undo a change, revert to the state before it: the next older entry. To undo
+the latest change, that is the newest entry.
+
+Use `preview_revert`, and continue from step 4 of *Change*. A revert restores the **whole**
+configuration, so it also removes each change that was made after that entry. Name those changes to
+the user.
 
 ## Production
 
-Reading is free. `apply_change` in production has two gates, and both must pass:
+Reading is free. Before `apply_change` affects production, two gates must pass:
 
-- **Tested**: the same change is applied in test and works there. Use the test history and what the
-  user tells you as evidence, and name it. For a change that cannot be in test, say why, and ask the
-  user for an explicit go-ahead without the test. A revert to an earlier production state needs no
-  test.
+- **Tested**: the same change is applied in test and works there. Name the evidence: the test history,
+  or what the user tells you. When the change is not in test, make it there first. When it cannot be in
+  test, say why, and ask the user for an explicit go-ahead without the test. A `preview_revert` to a
+  history entry needs no test.
 - **Approved**: the user approves the production preview after you show it. A request such as "also
   do it in production" starts the work; it is not the approval.
 
-Make the change again from the **intent**, not from the test JSON: the section ids, the version and
-many values are different in production.
+When one preview affects test and production together, split the sections so that the test
+environments change first. The production change is then a second preview with its own approval.
 
-1. Read the production configuration and compare it with the test one.
+Make the production change from the **intent**, not from the test JSON: section ids, versions and
+many values are different there.
+
+1. Read the production configuration and compare it with the test one. Without access to test, ask the
+   user what changed there.
 2. List each value in the change: the test value, the current production value and the proposed
-   production value. Hosts, URLs, databases, queues, accounts and limits are often different; ask the
+   production value. Hosts, URLs, databases, queues, accounts and limits are often different. Ask the
    user for each production value that you cannot read from production.
-3. Continue with *Change* from step 2, on the production server.
+3. Do *Change* from step 1 for production. Other configurations can refer to the owner there.
 ````
 
 ## Task 2: `README.md` and `CLAUDE.md`
@@ -205,7 +228,7 @@ The `configservice` skill tells an agent how to do configuration work with these
 npx skills@latest add poteb/ConfigurationService -g -a claude-code universal -s configservice -y
 ```
 
-Start a new session after the installation. To update the skill, run `npx skills@latest update configservice -g`. The skill gives instructions only; the server rules in [What agents can and cannot do](#what-agents-can-and-cannot-do) apply with and without it.
+`universal` puts the files in `~/.agents/skills`, which other agents can share; the skill is tested with Claude Code only. The CLI sends anonymous usage data unless `DISABLE_TELEMETRY=1` is set. Start a new session after the installation. To update the skill, run `npx skills@latest update configservice -g`. The skill gives instructions only; the server rules in [What agents can and cannot do](#what-agents-can-and-cannot-do) apply with and without it.
 ````
 
 In `CLAUDE.md`, in *MCP endpoint for AI agents*, add this bullet:
@@ -217,3 +240,23 @@ In `CLAUDE.md`, in *MCP endpoint for AI agents*, add this bullet:
 1. Run P1, P2 and P3, and write the results to the docket's `## Notes` (no names from the server).
 2. `git diff --stat origin/main` shows only the skill, the README, CLAUDE.md, this plan and the docket.
 3. Open the PR. The two TeamCity PR gates in CLAUDE.md apply; no .NET or WebClient code changes.
+4. After the merge, the agent that does the shared steps runs the README command with a temporary home
+   folder, and writes the result to DARK-48. When it fails, the fix is a new PR.
+
+## AI plan review (Fable, 2026-12-16)
+
+1 blocker, 10 should-fix, 7 nitpicks. All are accepted, two of them in a changed form:
+
+| Finding | Change in the plan |
+|---|---|
+| B1 one server with test and production: no trigger for the production gates | *Change* step 4 sends the agent to *Production*; new split route for a mixed preview |
+| S1 wrong revert entry | *Revert* explains entries and the "next older" rule |
+| S2 "revert" loophole | Only `preview_revert` to an entry is free of the test gate; the approval stays |
+| S3 section split | The split rule names pairs and the copy of the whole JSON |
+| S4 version conflict, S7 `storedOnly`, N1 refusals | *Change* steps 4–5 and the refusal paragraph |
+| S5 default not fail-safe | An environment is production until its name or the user says that it is not |
+| S6 side channels | No comparison of hidden values, none in `changeNote`. Changed form: other values may be in the note, because a reason often needs them |
+| S8 references in production | *Production* continues from step 1 |
+| S9 proof can change data | `apply_change` denied; rows for revert, credential and split. Changed form: no row for two connected servers (it needs a production connection in the test) |
+| S10 check after the merge | Task 3 step 4, and the SHA check in P1 |
+| N2–N7 | Wording in the skill and the README |
