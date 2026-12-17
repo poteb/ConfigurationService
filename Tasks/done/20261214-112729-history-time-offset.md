@@ -1,7 +1,7 @@
 # History Time Offset
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -53,6 +53,12 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
   - Not detectable: a missing history file after a `guid` row.
 - Shared step 7 (human test): not separate, by Paw's proof decision.
 - Shared step 8, merge part, 2026-12-17. Question: "When do I merge the DARK-55 PR?" (asked by the main session, about itself). Paw: "After prod check". So the merge comes after the verification on prod (step 13), and the main session does it. No prod order is given yet.
+- Shared step 8, prod, 2026-12-17: Paw ran script 24 on the prod database. No app deploy.
+  - Preview: 220 rows would change (all `time`, 60 or 120 minutes earlier); no `guid` rows and no group without a safe value in result 1. A script check of all 220 rows (ids 1-220, 41 headers): 113 rows move by -2 h and 107 by -1 h, each the same as the Danish offset on its date; no row in the repeated autumn hour; no duplicate new time in a header. Undo data: result 2 of the preview (Paw has the file).
+  - `@Apply = 1`. Paw: "Both runs done on prod, 220 changed then 0, signed in". The main session did not see the output of these two runs.
+- Shared step 11 (AI verification), 2026-12-17: the proof passed on prod, read only. Admin WebClient on prod, `Base-TurplanService-1` (header `c6fd7878-3bba-4475-b22b-7b79cf15a5bf`), Version history page 1 against section History: 9 of 9 migrated changes agree, 188 ms to 879 ms apart. Summer: 2025-10-16, 2025-03-31, 2024-10-18, two on 2024-10-15 and one on 2024-10-04. Winter: two on 2025-03-14 and one on 2025-01-10. No health or error-rate check: no app was deployed.
+- Shared steps 12 and 13: not a separate human verification, by Paw's proof decision. Merge order by Paw, 2026-12-17: "After prod check". The check passed, so the docket is closed here and the main session merges.
+- Before the merge, 2026-12-17: `main` (#229, #230) is merged into the branch with no conflict; 882 unit tests pass and `Config.SqlMigration` builds with 0 errors.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
@@ -62,5 +68,3 @@ Workflow feedback:
 - Test run: the human did not save the output of the run with `@Apply = 1`, so result 2 of the preview was the only undo data. Proposal: for a manual data script, the instructions ask for the preview output first and say that it is the undo data (that worked here).
 
 ## Questions
-Step: shared step 8 (prod order). Branch: `DARK-55-history-time-offset`. PR: https://github.com/poteb/ConfigurationService/pull/228. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`. No app deploy is necessary.
-1. Paw: run script 24 on the prod database and give the output to the main session. First the preview: save its output (the undo data). If result 3 has rows, stop and decide what to do with them. Then `@Apply = 1`, and one more run that must change 0 rows.
