@@ -45,17 +45,23 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
 - After the review fixes, 2026-12-15: local proof (1) and the tool comparison repeated with the same results (102 / 0 rows; 102 of 102 equal); 882 unit tests pass. Proof (2) was not repeated: no change after it touches the result of the script on this data.
 - Human review of the PR (shared step 4), 2026-12-16. Paw: "Approve PR". This approves the PR review only. It is not a merge order and not a prod order.
 - Shared step 5 (deploy to test): no app deploy is necessary, because the PR changes no application code and no schema. The test step is script 24, which Paw runs by hand on the test database.
+- Shared step 6 (AI test), 2026-12-17: the proof passed on test. Paw ran script 24 on the test database; the main session did the checks.
+  - Preview: 722 rows would change (701 `time`, 60 or 120 minutes earlier; 21 `guid`); result 3 empty. A script check of all 722 rows (ids 1-722, 63 headers): 355 rows move by -2 h and 346 by -1 h, each the same as the Danish offset on its date; no row in the repeated autumn hour; all old `guid` values are from the migration run (2026-03-13 10:01 UTC); the new `guid` times are 2022-12-06 to 2022-12-30, all before the first `time` row of their header; no duplicate new time in a header.
+  - `@Apply = 1`, run 1: Paw did not save the output. Run 2: 722 rows `no change: already correct`, no other group. Undo data: result 2 of the preview (Paw has the file).
+  - Read through the `configservice` MCP server after the runs: the 7 `ExchangeTypes` history rows (ids 690-696) have the new times from the preview.
+  - Admin WebClient on test, `Base-TurplanService-1` (header `69d2c864-cdfd-4582-b84d-c8d1288ffbe0`), Version history page 1 against section History: 8 of 8 migrated changes agree, 12 ms to 889 ms apart. Summer: 2025-10-05, 2025-03-31 and three on 2024-10-15. Winter: two on 2025-03-14 and one on 2025-01-10. One of them is the example from the Jira issue: `11:54:39.626Z` against `11:54:39.000Z`.
+  - Not detectable: a missing history file after a `guid` row.
+- Shared step 7 (human test): not separate, by Paw's proof decision.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
 - AI plan review: the plan listed rows that the script cannot correct, but gave no next step for them. Proposal: a plan check "each row or case that is only listed has a route".
 - Subagent brief: after `TaskStop` on `npm run dev` (Windows), the `vite` child process stayed on port 5071 and had to be stopped by its process id. Proposal: add "check the port after you stop a dev server" to `df-subagent-brief`.
 - `df-build-deploy` says no `Co-Authored-By` line in commits, but the harness and the dispatch prompt ask for it. The dispatch prompt was followed. Proposal: one rule in one place.
+- Test run: the human did not save the output of the run with `@Apply = 1`, so result 2 of the preview was the only undo data. Proposal: for a manual data script, the instructions ask for the preview output first and say that it is the undo data (that worked here).
 
 ## Questions
-Step: shared steps 5 and 6 (test). Branch: `DARK-55-history-time-offset`. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`.
-1. Paw: run script 24 on the test database as it is (preview), and give the AI the output: the messages and results 1-3. Save the output: it is the undo data.
-   - Result 3 has rows: stop. Paw decides what to do with these rows before a run with `@Apply = 1`.
-   - Result 3 is empty: set `@Apply = 1`, run the script, then run it one more time. The last run must change 0 rows. Give the AI the output of both runs.
-
-After that, the AI checks the output and the two history panels in the Admin WebClient on test (read only).
+Step: shared step 8 (prod order). Branch: `DARK-55-history-time-offset`. PR: https://github.com/poteb/ConfigurationService/pull/228. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`.
+No prod order and no merge order is given yet. No app deploy is necessary.
+1. Paw: when do you run script 24 on the prod database? First the preview: save its output (the undo data) and give it to the main session. If result 3 has rows, stop and decide what to do with them. Then `@Apply = 1`, and one more run that must change 0 rows.
+2. Paw: when is the PR merged (before the prod run, or after the human verification), and who merges it (you or the agent)?
