@@ -52,6 +52,7 @@ Approved by Paw, 2026-12-15: run by the AI only (Paw, 2026-12-15: "Only AI check
   - Admin WebClient on test, `Base-TurplanService-1` (header `69d2c864-cdfd-4582-b84d-c8d1288ffbe0`), Version history page 1 against section History: 8 of 8 migrated changes agree, 12 ms to 889 ms apart. Summer: 2025-10-05, 2025-03-31 and three on 2024-10-15. Winter: two on 2025-03-14 and one on 2025-01-10. One of them is the example from the Jira issue: `11:54:39.626Z` against `11:54:39.000Z`.
   - Not detectable: a missing history file after a `guid` row.
 - Shared step 7 (human test): not separate, by Paw's proof decision.
+- Shared step 8, merge part, 2026-12-17. Question: "When do I merge the DARK-55 PR?" (asked by the main session, about itself). Paw: "After prod check". So the merge comes after the verification on prod (step 13), and the main session does it. No prod order is given yet.
 
 Workflow feedback:
 - Grill: the source for the GUID rows (section time) was decided before it was measured, and the data did not support it. Proposal: in the grill, mark a rule about existing data as "to prove" and name the check.
@@ -61,7 +62,5 @@ Workflow feedback:
 - Test run: the human did not save the output of the run with `@Apply = 1`, so result 2 of the preview was the only undo data. Proposal: for a manual data script, the instructions ask for the preview output first and say that it is the undo data (that worked here).
 
 ## Questions
-Step: shared step 8 (prod order). Branch: `DARK-55-history-time-offset`. PR: https://github.com/poteb/ConfigurationService/pull/228. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`.
-No prod order and no merge order is given yet. No app deploy is necessary.
-1. Paw: when do you run script 24 on the prod database? First the preview: save its output (the undo data) and give it to the main session. If result 3 has rows, stop and decide what to do with them. Then `@Apply = 1`, and one more run that must change 0 rows.
-2. Paw: when is the PR merged (before the prod run, or after the human verification), and who merges it (you or the agent)?
+Step: shared step 8 (prod order). Branch: `DARK-55-history-time-offset`. PR: https://github.com/poteb/ConfigurationService/pull/228. Script: `src/Config.DataProvider.SqlServer/CreateScripts/24_FixMigratedHistoryTimes.sql`. No app deploy is necessary.
+1. Paw: run script 24 on the prod database and give the output to the main session. First the preview: save its output (the undo data). If result 3 has rows, stop and decide what to do with them. Then `@Apply = 1`, and one more run that must change 0 rows.
