@@ -760,6 +760,13 @@ The build output can be hosted on any static file server. A `web.config` with th
 1. Before you restore the old binary, set `Mcp:Enabled: false`, so that the new binary, when it is deployed again, does not accept the old tokens at once.
 2. When you turn MCP on again after a rollback, first delete all tokens (`DELETE FROM [PersonalAccessTokens]`), so no token outlives a reset or delete done during the rollback. Users then create new tokens.
 
+### Correcting migrated history times
+
+Only for a SQL Server database that an older `Config.SqlMigration` filled from the file provider: its Version history shows "Replaced at" times that are 1 or 2 hours too late, or the time of the migration. `24_FixMigratedHistoryTimes.sql` corrects them. It does not depend on a deploy and is safe to run again.
+
+1. Run the script as it is. The default is a preview: it changes nothing and shows the rows that it would change, and the migrated rows with no safe value. Save the output: it has the old values, which a later run does not show again.
+2. Set `@Apply = 1` in the script and run it again. Save this output too.
+
 ### Docker Deployment (Optional)
 
 You can containerize each component using Docker. Example Dockerfile for the Configuration API:
