@@ -24,6 +24,8 @@ Approved by Paw, 2026-12-28:
 - Local proof again on `cc9feb0`: pass. `npm test` (153 passed), `npm run check` (0 errors), `npm run build`; full e2e in two shards, each with its own checkout, port and one worker: 111 passed, 0 flaky.
 - TeamCity proof, commit `cc9feb0`: pass. `ConfigurationService_BuildAdminClientSveltePote` build #123 (id 110758) is green. The PR changes no .NET code, so the Admin Api build is not a gate.
 - Human review of the PR (shared step 4), 2026-12-28. Paw: "I approve it". The answer gives no deploy order and no merge order.
+- Test order (shared step 5), 2026-12-28. Paw: "Deploy to test". Client release 0.1.0.123 (TeamCity #123, commit `cc9feb0`) deployed to Test02 (swiist04), task ServerTasks-486103: Success. The Admin API is not deployed (no change); the client before this was 0.1.0.120.
+- AI test (shared step 6) on Test02, 2026-12-28: pass. The three tests of `e2e/theme.spec.ts` ran against the deployed client (https://swiist04:44323) with a simulated API in the browser, because the agent has no login there: dark computer + Light gives `color-scheme: light` and a light toast; the reverse gives dark; System follows the computer. No calls to the real Admin API, so no data was written. Not checked: the page with a real login and real data.
 
 ## Questions
-- Shared step 5, branch `DARK-64-theme-color-scheme`: deploy the PR branch to test first, or merge with no deploy?
+- Shared step 8, branch `DARK-64-theme-color-scheme`: does Paw order the deploy of client release 0.1.0.123 to prod, and is the merge before or after it?
