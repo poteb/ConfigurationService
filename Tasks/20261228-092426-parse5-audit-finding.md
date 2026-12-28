@@ -23,6 +23,7 @@ Approved by Paw, 2026-12-28:
 - PR #233 (https://github.com/poteb/ConfigurationService/pull/233). Code commit `499fc8b85cdd31395c93f6fa79989b2b3496ce4c`.
 - TeamCity proof, 2026-12-28, commit `499fc8b`: pass. `ConfigurationService_BuildAdminClientSveltePote` build #116 (id 110722) is green on BuildSrv02. The other PR gate, `ConfigurationService_BuildAdminApi` build #112 (id 110723), is green on BuildSrv06.
 - AI PR review by Fable, 2026-12-28, input SHA `499fc8b`: no findings.
+- Human review of the PR (shared step 4), 2026-12-28. Paw: "I approve it". The PR is approved; the answer gives no merge order and no deploy order.
 
 ## Questions
-- Shared step 4 (human review of the PR), branch `DARK-61-parse5-audit`: do you approve PR #233? To review: `src/Config.Admin.WebClient/package-lock.json` and this docket.
+- Shared step 8 (merge order), branch `DARK-61-parse5-audit`: who merges PR #233, and is it correct that no deploy is necessary (only unit-test packages change)?
