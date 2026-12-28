@@ -24,6 +24,18 @@ Approved by Paw, 2026-12-28: Automated tests, run locally: the test that reprodu
 - Merged `origin/main` e9cdf41 (PR #235, web client only) before the implementation.
 - Proof, local, before the fix (5 new tests on the old controller): 2 failed, 3 passed. `Get_SaveDuringABuild_TheNextReadGivesANewGraph` failed because the next read took the old graph from the cache. `Get_AnOldBuildEndsAfterANewerOne_TheNewerGraphStays` failed too: the old graph replaced the newer one.
 - Proof, local, after the fix: all 5 new tests passed. Full unit test run: 908 passed, 0 failed. `dotnet build src/Config.sln`: 0 errors.
+- TeamCity gate: Build Admin Api #116 green on 1367819. A new build is needed after the fixes below.
+- AI PR review (shared step 3) of 1367819, Opus and Astra (`gpt-6.3-astra`). Neither found an order that leaves an old graph in the cache:
+
+  | Finding | By | Result |
+  |---|---|---|
+  | should-fix: a cancelled request can cache an incomplete graph, because the data provider skips each header that fails, also after a cancel. The old code did this too | Opus | Fixed: the graph of a cancelled request is not cached. The new test failed before this fix |
+  | nitpick: no test has a save while two builds share a slot | Opus | Fixed: a new test |
+  | blocker: two first reads find no slot at the same moment, A succeeds, B fails, and the slot of B stays empty | Astra | Rejected: the approved plan names this case ("one slot stays"). It needs two reads between two adjacent statements and a failed build, and it costs one extra build, never old data. A static lock for that is not worth it. The plan now says it clearly |
+  | should-fix: a test waits forever on an unexpected cache miss | Astra | Fixed: the tests check that a cached read starts no build, and each wait has a time limit |
+
+- After the fixes: 7 new tests, full run 910 passed, 0 failed.
+- Found, not part of this docket: `GetAllConfigurationHeaders` hides every error of a header (for example a timeout), so a graph can miss that header with no log line.
 
 Workflow feedback:
 - Proof gate: the approved proof named TeamCity for .NET unit tests that TeamCity does not run. The rule to check the CI system first exists (*Proof gate*, item 1), but the check did not find this before the approval. Proposed change: before the proof question, the main conversation reads the CI section of the repo's agent file.

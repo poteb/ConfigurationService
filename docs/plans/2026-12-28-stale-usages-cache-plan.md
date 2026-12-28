@@ -52,6 +52,8 @@ if (slot == null)
     _memoryCache.Set(DependencyGraphService.CacheName, slot, TimeSpan.FromDays(1));
 }
 var response = await _dependencyGraphService.GetDependencyGraphAsync(cancellationToken);
+// The data provider skips a header that it cannot read, also after a cancel: that graph can be incomplete.
+cancellationToken.ThrowIfCancellationRequested();
 slot.Response = response;
 return Ok(response);
 ```
@@ -65,10 +67,10 @@ A slot with no graph counts as a miss.
 | A clear in the short time between a check and the store | Not possible: there is no check and no store after the build |
 | The write is committed, the clear has not run yet, a build with old data ends | The old graph is visible for that short time. Then the clear removes it |
 | The write is committed, the clear has not run yet, a build starts | It reads the new data. The clear removes its slot: one extra build, no old data |
-| Two builds at the same time, no save | They share one slot. The first one that ends fills it. When two first reads each make a slot at the same moment, one slot stays; both are safe, because each was made before its build read data |
+| Two builds at the same time, no save | They share one slot. The first one that ends fills it. When two first reads each make a slot at the same moment, one slot stays; both are safe, because each was made before its build read data. When the build of the slot that stays then fails, the next read builds again (one extra build, no old data) |
 | Two builds in one slot with a commit between their reads | The clear of that write removes the slot, whichever graph is in it |
 | An old build ends after a build that started after the clear | The old build has the removed slot. It cannot replace the newer graph |
-| The build fails or the request is cancelled | The slot stays empty, so the next read builds again. Another build in the same slot can still fill it |
+| The build fails or the request is cancelled (also when the build still returns a graph) | The slot stays empty, so the next read builds again. Another build in the same slot can still fill it |
 
 The request that runs during a save can still return the old graph to its own caller, as today. Only
 the cache is guaranteed.
@@ -95,7 +97,7 @@ during the commit). The clear does not run then, as today.
 2. With no save, the second read comes from the cache (one build).
 3. A build that started before a save and ends after a newer build does not replace the newer graph.
 4. After a failed build, the next read builds again. When two builds overlap and only one fails, the next
-   read comes from the cache.
+   read comes from the cache. (Not when both first reads found no slot at the same moment: see the case table.)
 5. All unit tests pass. The API response and the web client do not change.
 6. **Proof** (approved by Paw, 2026-12-28): automated tests, run locally: the test that reproduces the
    fault (criterion 1) fails before the fix and passes after it, and the full unit test run is green.
@@ -141,3 +143,11 @@ no data change.
 | should-fix: the TeamCity part of the approved proof cannot run | Paw approved the corrected text |
 | nitpick: "the last one that started stays" is not always true | Changed: the case table |
 | nitpick: `AddMemoryCache` is on line 28 | Changed |
+
+## Changes after the PR review (2026-12-28)
+
+- A cancelled request does not fill the slot. `AdminDataProvider.GetAllConfigurationHeaders`
+  (`src/Config.DataProvider.SqlServer/AdminDataProvider.cs:41-62`) skips each header that fails, also
+  because of a cancel, so the build can return an incomplete graph with no error.
+- The case of two first reads at the same moment, of which one fails, is now written down. It costs one build.
+- Two more tests: a save while two builds share a slot, and a cancelled request.
