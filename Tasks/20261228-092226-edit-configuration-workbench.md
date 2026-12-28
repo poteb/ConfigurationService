@@ -78,6 +78,8 @@ Progress:
 - For shared step 6, also test in the test environment: delete a section, save, reload. The section must stay away. The e2e mock cannot prove this.
 - Sections that a user "deleted" before this fix are still active in the database. They show as normal sections.
 - Human PR review, 2026-12-28, Paw: "Fix Duplicate first. I fix the copy of deleted sections in this PR, then you review it". Done by the main session: a duplicate of a header leaves out the sections that are marked as deleted. The bug was also on `main`. The unit test failed before the fix. After it: 153 vitest and 108 e2e tests passed, type check 0 errors. No server code changed. The PR waits for the review again.
+- TeamCity gate at a8b47f8: Build Admin Client Svelte #120 green. Admin Api #115 (e7fa750) stands, because no server code changed after it.
+- Human PR review, 2026-12-28, Paw: "Approve PR" (for the test deploy; no merge, no prod deploy).
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -85,4 +87,4 @@ Workflow feedback:
 
 ## Questions
 
-- Human PR review (shared step 4): do you approve PR #234 (https://github.com/poteb/ConfigurationService/pull/234)? After the approval: you run script 25 on the test database, then the agent deploys the Admin API and the Admin WebClient to test.
+- Shared step 5 (test deploy): waits for Paw to run `25_AlterEnvironments_AddColorGroup.sql` on the test database. Then the main session deploys the Admin API and the Admin WebClient to test.
