@@ -361,10 +361,9 @@ test('a duplicate leaves out a section that is marked as deleted', async ({ page
 	expect(saved().configurations.some((c) => c.environments.includes('Test02'))).toBe(false);
 });
 
-test('a secret has a value field and no JSON, tests, history or usages', async ({ page }) => {
+test('a secret has a value field and no JSON, tests or history', async ({ page }) => {
 	await open(page, '/EditSecret/secret-broker');
 	await expect(page.getByRole('tab')).toHaveCount(0);
-	await expect(page.getByRole('region', { name: 'Used by' })).toHaveCount(0);
 	await expect(button(page, 'Test all sections')).toHaveCount(0);
 	await cards(page).nth(1).click();
 	await page.getByLabel('Secret value').fill('changed');
@@ -373,6 +372,39 @@ test('a secret has a value field and no JSON, tests, history or usages', async (
 	await button(page, 'Save secret').click();
 	await expect.poll(() => fixtures.savedSecrets.length).toBe(1);
 	expect((fixtures.savedSecrets[0] as { secrets: { value: string }[] }).secrets[1].value).toBe('changed');
+});
+
+test('a secret shows the configurations that use it, with a link to each of them', async ({ page }) => {
+	await open(page, '/EditSecret/secret-broker');
+	const links = page.getByRole('region', { name: 'Used by' }).getByRole('link');
+	await expect(links).toHaveText(['Database', 'AppSettings']);
+	await expect(links.nth(0)).toHaveAttribute('href', '/EditConfiguration/cfg-database');
+	await expect(links.nth(1)).toHaveAttribute('href', '/EditConfiguration/cfg-appsettings');
+	await links.nth(1).click();
+	await expect(page).toHaveURL(/\/EditConfiguration\/cfg-appsettings$/);
+	await expect(page.getByRole('heading', { name: 'AppSettings' })).toBeVisible();
+	await expect(jsonEditor(page)).toContainText('$refs:BrokerPassword#');
+});
+
+test('a secret without usages says so; a new secret has no usages panel', async ({ page }) => {
+	await page.goto('/EditSecret/secret-unused');
+	const usedBy = page.getByRole('region', { name: 'Used by' });
+	await expect(usedBy).toContainText('No usages', { timeout: 20_000 });
+	await page.goto('/EditSecret');
+	await expect(nameInput(page)).toBeFocused({ timeout: 20_000 });
+	await expect(usedBy).toHaveCount(0);
+});
+
+test('the usages of a secret load again after a rename', async ({ page }) => {
+	await open(page, '/EditSecret/secret-broker');
+	const usedBy = page.getByRole('region', { name: 'Used by' });
+	await expect(usedBy.getByRole('link')).toHaveCount(2);
+	// References are by name: the server finds none for the new name.
+	fixtures.dependencyEdges = [];
+	await nameInput(page).fill('Renamed');
+	await button(page, 'Save secret').click();
+	await expect(usedBy).toContainText('No usages');
+	expect(fixtures.dependencyGraphRequests).toBe(2);
 });
 
 test('a deleted section of a secret is sent as deleted', async ({ page }) => {

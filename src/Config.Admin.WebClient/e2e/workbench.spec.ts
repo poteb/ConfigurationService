@@ -3,8 +3,7 @@ import { mockAdminApi, seedSession, workbenchFixtures, type Fixtures } from './m
 
 /*
  * The proof of the editor workbench (DARK-60): the four complaints about the old page, each in light
- * and in dark mode, on both editor pages. Usages exist only for a configuration: the dependency
- * graph does not know secrets.
+ * and in dark mode, on both editor pages. DARK-62 added the usages of a secret.
  */
 
 // The backgrounds of src/app.css.
@@ -24,8 +23,12 @@ const COLORS = {
 };
 
 const PAGES = [
-	{ entity: 'configuration', url: '/EditConfiguration/cfg-broker' },
-	{ entity: 'secret', url: '/EditSecret/secret-broker' }
+	{
+		entity: 'configuration',
+		url: '/EditConfiguration/cfg-broker',
+		usedBy: ['OrderPipeline', 'TrackingIngest', 'RouteSync']
+	},
+	{ entity: 'secret', url: '/EditSecret/secret-broker', usedBy: ['Database', 'AppSettings'] }
 ];
 
 const background = (locator: Locator) =>
@@ -38,7 +41,7 @@ async function open(page: Page, url: string, theme: string) {
 }
 
 for (const theme of ['Light', 'Dark'] as const) {
-	for (const { entity, url } of PAGES) {
+	for (const { entity, url, usedBy: names } of PAGES) {
 		test.describe(`${entity}, ${theme}`, () => {
 			let fixtures: Fixtures;
 
@@ -90,26 +93,21 @@ for (const theme of ['Light', 'Dark'] as const) {
 				await expect(applications).toHaveCount(0);
 			});
 
-			if (entity === 'configuration')
-				test('the usages load without a click and do not hold the page', async ({ page }) => {
-					let release!: () => void;
-					const gate = new Promise<void>((resolve) => (release = resolve));
-					await page.route('**/localhost:34246/DependencyGraph', async (route) => {
-						await gate;
-						await route.fallback();
-					});
-					await open(page, url, theme);
-					const usedBy = page.getByRole('region', { name: 'Used by' });
-					await expect(usedBy).toContainText('Finding usages');
-					await page.getByLabel('Name', { exact: true }).fill('Editable before the usages');
-
-					release();
-					await expect(usedBy.getByRole('link')).toHaveText([
-						'OrderPipeline',
-						'TrackingIngest',
-						'RouteSync'
-					]);
+			test('the usages load without a click and do not hold the page', async ({ page }) => {
+				let release!: () => void;
+				const gate = new Promise<void>((resolve) => (release = resolve));
+				await page.route('**/localhost:34246/DependencyGraph', async (route) => {
+					await gate;
+					await route.fallback();
 				});
+				await open(page, url, theme);
+				const usedBy = page.getByRole('region', { name: 'Used by' });
+				await expect(usedBy).toContainText('Finding usages');
+				await page.getByLabel('Name', { exact: true }).fill('Editable before the usages');
+
+				release();
+				await expect(usedBy.getByRole('link')).toHaveText(names);
+			});
 
 			test('environments and the section band have the color of their group', async ({ page }) => {
 				await open(page, url, theme);

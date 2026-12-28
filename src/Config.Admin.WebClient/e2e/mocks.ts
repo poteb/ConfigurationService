@@ -228,12 +228,22 @@ export function workbenchFixtures() {
 		name: 'BrokerPassword',
 		secrets: sections.map((s) => ({ ...s, headerId: 'secret-broker' }))
 	});
-	fixtures.dependencyEdges = ['OrderPipeline', 'TrackingIngest', 'RouteSync'].map((name) => ({
-		fromId: `cfg-${name}`,
-		fromName: name,
-		toId: 'cfg-broker',
-		toName: 'MessageBroker'
-	}));
+	fixtures.secrets.push({ ...header, id: 'secret-unused', name: 'UnusedSecret', secrets: [] });
+	for (const configuration of fixtures.configurations)
+		if (configuration.id !== 'cfg-broker')
+			configuration.configurations[0].json = '{"Password":"$refs:BrokerPassword#"}';
+	// As the server: one edge per configuration and target, and for a secret as the JSON above says.
+	fixtures.dependencyEdges = [
+		...['OrderPipeline', 'TrackingIngest', 'RouteSync'].map((name) => ({
+			fromId: `cfg-${name}`,
+			fromName: name,
+			toId: 'cfg-broker',
+			toName: 'MessageBroker'
+		})),
+		{ fromId: 'cfg-broker', fromName: 'MessageBroker', toId: 'secret-1', toName: 'DbPassword' },
+		{ fromId: 'cfg-database', fromName: 'Database', toId: 'secret-broker', toName: 'BrokerPassword' },
+		{ fromId: 'cfg-appsettings', fromName: 'AppSettings', toId: 'secret-broker', toName: 'BrokerPassword' }
+	];
 	fixtures.revisions = {
 		current: { version: 14, updatedUtc: '2026-12-18T13:02:00Z', updatedBy: 'anna', changeNote: null },
 		entries: []
