@@ -26,6 +26,9 @@ Approved by Paw, 2026-12-28:
 - Human review of the PR (shared step 4), 2026-12-28. Paw: "I approve it". The answer gives no deploy order and no merge order.
 - Test order (shared step 5), 2026-12-28. Paw: "Deploy to test". Client release 0.1.0.123 (TeamCity #123, commit `cc9feb0`) deployed to Test02 (swiist04), task ServerTasks-486103: Success. The Admin API is not deployed (no change); the client before this was 0.1.0.120.
 - AI test (shared step 6) on Test02, 2026-12-28: pass. The three tests of `e2e/theme.spec.ts` ran against the deployed client (https://swiist04:44323) with a simulated API in the browser, because the agent has no login there: dark computer + Light gives `color-scheme: light` and a light toast; the reverse gives dark; System follows the computer. No calls to the real Admin API, so no data was written. Not checked: the page with a real login and real data.
+- Prod order (shared step 8), 2026-12-28. Paw: "Prod, then merge", as the answer to "In which order do I deploy client 0.1.0.123 to prod and merge PR #235?". The agent deploys, and merges after Paw's verification.
+- Prod deploy (shared step 10): client release 0.1.0.123 to Production (swiisp02), task ServerTasks-486104: Success. The client before this was 0.1.0.120 (the rollback version).
+- AI verification (shared step 11), read-only, 2026-12-28: pass. The client and `/api/auth/provider` of the Admin API answer 200, and `config.json` points to the prod Admin API. The three tests of `e2e/theme.spec.ts` pass against the deployed prod client with a simulated API: no calls to the real Admin API and no page errors. Not checked: the error rate (no log of client errors was read) and the page with a real login.
 
 ## Questions
-- Shared step 8, branch `DARK-64-theme-color-scheme`: does Paw order the deploy of client release 0.1.0.123 to prod, and is the merge before or after it?
+- Shared step 12 (human verification), branch `DARK-64-theme-color-scheme`: does Paw approve the result in prod, so that the agent merges PR #235?
