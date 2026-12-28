@@ -44,7 +44,7 @@ Consequences to accept:
 The MCP tool `find_references`; a warning on the delete of a secret; the cache race (DARK-63); edges between a secret and
 its applications and environments.
 
-### Acceptance criteria (the approved proof)
+### Acceptance criteria (the proof, approved by Paw, 2026-12-28)
 
 - **AC1** Unit tests: a configuration with `$refs:Name#` gives a usage of that secret; a deleted section gives none; the
   usages of configurations, applications and environments do not change.
