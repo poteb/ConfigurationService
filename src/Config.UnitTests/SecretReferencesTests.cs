@@ -17,6 +17,7 @@ public class SecretReferencesTests
     [TestCase("""{"a":"$refs:N\u00f8gle#"}""", "N\u00f8gle", TestName = "NamesIn_EscapedCharacters")]
     [TestCase("""{"a":"$ref:Config#","b":"$REFS:Pwd#","c":"Pwd"}""", "", TestName = "NamesIn_OtherSyntax")]
     [TestCase("""{"$refs:Pwd#":"x" /* $refs:Pwd# */}""", "", TestName = "NamesIn_PropertyNameAndComment")]
+    [TestCase("\"$refs:Pwd#\"", "Pwd", TestName = "NamesIn_TheWholeSectionIsAString")]
     [TestCase("""[]""", "", TestName = "NamesIn_Empty")]
     public void NamesIn(string json, string expected)
     {

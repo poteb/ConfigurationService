@@ -21,6 +21,7 @@ public class DependencyGraphEndpointTests
     private const string EncryptedId = "33333333-0000-0000-0000-000000000002";
     private const string SecretId = "55555555-0000-0000-0000-000000000001";
     private const string BrokenSecretId = "55555555-0000-0000-0000-000000000002";
+    private const string DeletedSecretId = "55555555-0000-0000-0000-000000000003";
     private const string SecretValue = "hunter2-secret-value";
 
     [Test]
@@ -38,15 +39,19 @@ public class DependencyGraphEndpointTests
         using var document = JsonDocument.Parse(json);
         // The field names are those of the web client and of its e2e mock (e2e/mocks.ts, MockEdge).
         var edges = document.RootElement.GetProperty("edges").EnumerateArray()
-            .Select(e => string.Join(" ", new[] { "fromId", "fromName", "toId", "toName" }.Select(name => e.GetProperty(name).GetString())))
-            .Where(e => e.Contains("55555555"));
+            .Select(e => (FromId: Text(e, "fromId"), FromName: Text(e, "fromName"), ToId: Text(e, "toId"), ToName: Text(e, "toName")))
+            .Where(e => e.ToId is not (App or Env));
         Assert.That(edges, Is.EquivalentTo(new[]
         {
-            $"{PlainId} Plain {SecretId} ApiKey",
-            $"{EncryptedId} Encrypted {SecretId} ApiKey",
-            $"{PlainId} Plain {BrokenSecretId} Broken"
+            (PlainId, "Plain", SecretId, "ApiKey"),
+            (EncryptedId, "Encrypted", SecretId, "ApiKey"),
+            (PlainId, "Plain", BrokenSecretId, "Broken")
         }));
+        var vertices = document.RootElement.GetProperty("vertices").EnumerateArray().Select(v => Text(v, "id"));
+        Assert.That(vertices, Is.EquivalentTo(new[] { App, Env, PlainId, EncryptedId, SecretId, BrokenSecretId }), "the deleted secret has no vertex");
     }
+
+    private static string Text(JsonElement element, string name) => element.GetProperty(name).GetString()!;
 
     private static async Task Seed(AdminApiFactory factory)
     {
@@ -55,10 +60,13 @@ public class DependencyGraphEndpointTests
         var ct = CancellationToken.None;
         await data.UpsertApplication(new Application { Id = App, Name = "App" }, ct);
         await data.UpsertEnvironment(new Environment { Id = Env, Name = "Env" }, ct);
-        await data.InsertConfiguration(Header(PlainId, "Plain", """{"a":"$refs:ApiKey#","b":"$refs:Broken#"}""", encrypted: false), ct);
+        await data.InsertConfiguration(Header(PlainId, "Plain", """{"a":"$refs:ApiKey#","b":"$refs:Broken#","c":"$refs:Gone#"}""", encrypted: false), ct);
         await data.InsertConfiguration(Header(EncryptedId, "Encrypted", """{"a":"$refs:ApiKey#"}""", encrypted: true), ct);
         await data.InsertSecret(Secret(SecretId, "ApiKey"), ct);
         await data.InsertSecret(Secret(BrokenSecretId, "Broken"), ct);
+        var deleted = Secret(DeletedSecretId, "Gone");
+        deleted.Deleted = true;
+        await data.InsertSecret(deleted, ct);
 
         var conn = await factory.Database.CreateOpenConnection(ct);
         var stored = await conn.ExecuteScalarAsync<string>("SELECT [Json] FROM [Configurations] WHERE [HeaderId] = @EncryptedId", new { EncryptedId });

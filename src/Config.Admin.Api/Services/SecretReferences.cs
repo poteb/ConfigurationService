@@ -32,9 +32,9 @@ public static class SecretReferences
         }
 
         var names = new HashSet<string>(NameComparer);
-        if (root is not JContainer container)
-            return names;
-        foreach (var value in container.Descendants().OfType<JValue>())
+        // A section can be one string: a value without descendants.
+        var tokens = root is JContainer container ? container.Descendants() : new[] { root };
+        foreach (var value in tokens.OfType<JValue>())
         {
             if (value.Value is not string text) continue;
             var match = RefsPattern.Match(text);
