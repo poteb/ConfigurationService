@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import type { EntityDescriptor } from '#lib/entities/descriptor.js';
+	import { configurationDescriptor, type EntityDescriptor } from '#lib/entities/descriptor.js';
 	import type { Header } from '#lib/model/types.js';
 	import type { Revisions } from '#lib/revert/revisions.svelte.js';
 	import { onMount } from 'svelte';
@@ -77,11 +77,11 @@
 	</div>
 </div>
 
-<!-- Not for secrets: the dependency graph does not know them, so this would always say "No usages". -->
-{#if !isNew && descriptor.kind === 'configuration'}
+{#if !isNew}
 	<section class="flex flex-col gap-1.5" aria-labelledby="used-by">
 		<h3 id="used-by" class="font-semibold">Used by</h3>
-		<UsagesPanel auto headerId={header.id} refreshKey={savedName} editRoute={(g) => descriptor.editRoute(g)} />
+		<!-- Only configurations refer to something, so the links go to the configuration editor, also for a secret. -->
+		<UsagesPanel auto headerId={header.id} refreshKey={savedName} editRoute={(g) => configurationDescriptor.editRoute(g)} />
 	</section>
 {/if}
 

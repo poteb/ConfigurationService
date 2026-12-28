@@ -22,6 +22,14 @@ public class SecretDataAccess : ISecretDataAccess
         return names.ToList();
     }
 
+    public async Task<List<SecretName>> GetSecretIdsAndNames(CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        var secrets = await conn.QueryAsync<SecretName>(new CommandDefinition(
+            "SELECT [Id], [Name] FROM [SecretHeaders] WHERE [Deleted] = 0 ORDER BY [Name]", cancellationToken: cancellationToken));
+        return secrets.ToList();
+    }
+
     public async Task<Secret> GetSecret(string name, string applicationId, string environmentId, CancellationToken cancellationToken)
     {
         const string query = """

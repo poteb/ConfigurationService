@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using NUnit.Framework;
+using pote.Config.DataProvider.Interfaces;
 using pote.Config.DataProvider.SqlServer;
 
 namespace pote.Config.UnitTests.SqlServer;
@@ -36,6 +37,18 @@ public class SqlServerSecretDataAccessTests
         var names = await _sut.GetSecretNames(CancellationToken.None);
 
         Assert.That(names, Is.EqualTo(new[] { "Alpha", "Mid", "Zeta" }));
+    }
+
+    [Test]
+    public async Task GetSecretIdsAndNames_ReturnsLiveHeadersSortedByName_DecryptsNothing()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [SecretHeaders] ([Id], [Name], [Deleted]) VALUES ('s2', 'Zeta', 0), ('s1', 'Alpha', 0), ('s3', 'Gone', 1)");
+        await conn.ExecuteAsync("INSERT INTO [Secrets] ([Id], [HeaderId], [Value]) VALUES ('v1', 's1', 'not-encrypted-at-all'), ('v2', 's2', '###')");
+
+        var secrets = await _sut.GetSecretIdsAndNames(CancellationToken.None);
+
+        Assert.That(secrets, Is.EqualTo(new[] { new SecretName("s1", "Alpha"), new SecretName("s2", "Zeta") }));
     }
 
     [Test]

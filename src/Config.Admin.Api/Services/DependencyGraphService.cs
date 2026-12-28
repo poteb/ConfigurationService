@@ -15,12 +15,16 @@ public interface IDependencyGraphService
 public class DependencyGraphService : IDependencyGraphService
 {
     private readonly IAdminDataProvider _adminDataProvider;
+    private readonly ISecretDataAccess _secretDataAccess;
+    private readonly ILogger<DependencyGraphService> _logger;
     public const string CacheName = "dependencyGraph";
     private const string RefPattern = "\\$ref:(?<ref>[^#]*)#";
 
-    public DependencyGraphService(IAdminDataProvider adminDataProvider)
+    public DependencyGraphService(IAdminDataProvider adminDataProvider, ISecretDataAccess secretDataAccess, ILogger<DependencyGraphService> logger)
     {
         _adminDataProvider = adminDataProvider;
+        _secretDataAccess = secretDataAccess;
+        _logger = logger;
     }
 
     public async Task<DependencyGraphResponse> GetDependencyGraphAsync(CancellationToken cancellationToken)
@@ -102,7 +106,45 @@ public class DependencyGraphService : IDependencyGraphService
             }
         }
 
+        await AddSecrets(graph, configurationHeadersDb, cancellationToken);
+
         return graph;
+    }
+
+    /// <summary>
+    /// Adds the secrets and one edge per configuration and secret it refers to. A secret gets no edges to its own
+    /// applications and environments: the client shows each edge to those as a configuration that uses them.
+    /// </summary>
+    private async Task AddSecrets(DependencyGraphResponse graph, List<DbModel.ConfigurationHeader> headers, CancellationToken cancellationToken)
+    {
+        // Names and ids only: a secret value is never read into the graph.
+        var secrets = await _secretDataAccess.GetSecretIdsAndNames(cancellationToken);
+        var secretVertices = secrets.Select(s => new Vertex(s.Id, s.Name, typeof(Secret).ToString())).ToList();
+        var secretsByName = secretVertices.ToLookup(v => SecretReferences.NameKey(v.Name), SecretReferences.NameComparer);
+        graph.Vertices.AddRange(secretVertices);
+
+        foreach (var header in headers)
+        {
+            var vertex = graph.Vertices.First(v => v.Id == header.Id);
+            var names = new HashSet<string>(SecretReferences.NameComparer);
+            foreach (var section in header.Configurations)
+            {
+                var sectionNames = SecretReferences.NamesIn(section.Json);
+                if (sectionNames == null)
+                    // Without the parse error: its text can hold content of the section.
+                    _logger.LogWarning("Section {SectionId} of configuration {HeaderId} is not valid JSON; its secret references are not in the dependency graph", section.Id, header.Id);
+                else
+                    names.UnionWith(sectionNames);
+            }
+
+            foreach (var secretVertex in names.SelectMany(name => secretsByName[name]))
+            {
+                var edge = new Edge(vertex.Id, secretVertex.Id, vertex.Name, secretVertex.Name);
+                vertex.Edges.Add(edge.Id);
+                secretVertex.Edges.Add(edge.Id);
+                graph.Edges.Add(edge);
+            }
+        }
     }
 
     /// <summary>Creates a list of key value pairs of configuration header and the configuration header it references.</summary>

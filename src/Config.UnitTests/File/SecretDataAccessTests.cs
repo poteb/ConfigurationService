@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using NSubstitute;
 using NUnit.Framework;
 using pote.Config.DataProvider.File;
+using pote.Config.DataProvider.Interfaces;
 using pote.Config.DbModel;
 
 namespace pote.Config.UnitTests;
@@ -56,5 +57,20 @@ public class FileSecretDataAccessTests
         var names = await _sut.GetSecretNames(CancellationToken.None);
 
         Assert.That(names, Is.EqualTo(new[] { "alpha", "Mid", "Zeta" }));
+    }
+
+    [Test]
+    public async Task GetSecretIdsAndNames_ReturnsLiveHeadersSortedByName_DecryptsNothing()
+    {
+        var files = new[] { WriteHeader("Zeta", false), WriteHeader("alpha", false), WriteHeader("Gone", true) };
+        _fileHandler.GetSecretFiles().Returns(files);
+
+        var secrets = await _sut.GetSecretIdsAndNames(CancellationToken.None);
+
+        Assert.That(secrets, Is.EqualTo(new[]
+        {
+            new SecretName(Path.GetFileNameWithoutExtension(files[1]), "alpha"),
+            new SecretName(Path.GetFileNameWithoutExtension(files[0]), "Zeta")
+        }));
     }
 }
