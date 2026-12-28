@@ -3,91 +3,69 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import JsonEditor from '#lib/editor/JsonEditor.svelte';
-	import type { Section } from '#lib/model/types.js';
-	import { getSectionTestRunSignal } from '#lib/stores/testState.svelte.js';
-	import { runSectionTests, type SectionTestResult } from '#lib/tests/testRunner.js';
-	import ThumbsDownIcon from '@lucide/svelte/icons/thumbs-down';
-	import ThumbsUpIcon from '@lucide/svelte/icons/thumbs-up';
-	import { onDestroy } from 'svelte';
+	import type { SectionTestView } from '#lib/tests/sectionTests.svelte.js';
 
-	let { section }: { section: Section } = $props();
+	/** The tests of the selected section. The results are in the page's test store. */
+	let { view, onRun }: { view: SectionTestView; onRun: () => void } = $props();
 
-	let results = $state<SectionTestResult[]>([]);
-	let running = $state(false);
-	let progress = $state(0);
+	const results = $derived('results' in view ? view.results : []);
+	const busy = $derived(view.state === 'running' || view.state === 'queued');
+
+	// New results open their failures.
 	let openPanels = $state<string[]>([]);
-	const abort = new AbortController();
-	onDestroy(() => abort.abort());
-
-	// Any edit to the section invalidates cached results (ids, not lengths,
-	// so a one-for-one selection swap also invalidates).
 	$effect(() => {
-		void section.json;
-		void section.applications.map((a) => a.id).join();
-		void section.environments.map((e) => e.id).join();
-		results = [];
+		openPanels = results.flatMap((r, i) => (r.problems.length > 0 ? [String(i)] : []));
 	});
-
-	// The editor page's "Test all" pings every panel of the header.
-	let lastSignal = getSectionTestRunSignal(section.headerId);
-	$effect(() => {
-		const signal = getSectionTestRunSignal(section.headerId);
-		if (signal !== lastSignal) {
-			lastSignal = signal;
-			if (!section.deleted) void run();
-		}
-	});
-
-	export async function run() {
-		running = true;
-		progress = 0;
-		results = [];
-		results = await runSectionTests($state.snapshot(section), {
-			signal: abort.signal,
-			onProgress: (done, total) => (progress = total === 0 ? 100 : (done / total) * 100)
-		});
-		running = false;
-		openPanels = results
-			.map((r, i) => (r.problems.length > 0 ? String(i) : null))
-			.filter((v): v is string => v !== null);
-	}
 </script>
 
-<div class="mt-2 rounded-md border">
+<div class="rounded-md border">
 	<div class="flex items-center gap-2 border-b bg-muted/40 px-2 py-1">
-		<span class="text-sm font-medium">Tests</span>
-		<Button variant="ghost" size="sm" disabled={running} onclick={run}>Run</Button>
-		{#if running}
-			<Progress value={progress} class="h-1 w-40" />
+		<Button variant="ghost" size="sm" disabled={busy || view.state === 'empty'} onclick={onRun}>
+			Run section tests
+		</Button>
+		{#if view.state === 'running'}
+			<Progress value={(view.done / view.total) * 100} aria-label="Test progress" class="h-1 w-40" />
+			<span class="text-xs text-muted-foreground">{view.done} of {view.total}</span>
 		{/if}
 	</div>
-	{#if results.length === 0 && !running}
-		<p class="px-2 py-1 text-xs text-muted-foreground">
-			Runs one parse per application×environment combination.
+	{#if results.length === 0}
+		<p class="px-3 py-2 text-sm text-muted-foreground">
+			{#if view.state === 'empty'}
+				Select an environment and an application first.
+			{:else if view.state === 'stale'}
+				The section was edited after the last run.
+			{:else if view.state === 'queued'}
+				Waiting for the tests of other sections.
+			{:else if view.state === 'not-run'}
+				Not run yet. There is one test per application and environment.
+			{:else}
+				Running…
+			{/if}
 		</p>
 	{:else}
-		<Accordion.Root type="multiple" bind:value={openPanels} class="px-2">
+		<Accordion.Root type="multiple" bind:value={openPanels} class="px-3">
 			{#each results as result, i (i)}
-				<Accordion.Item value={String(i)}>
-					<Accordion.Trigger class="py-1 text-sm hover:no-underline">
-						<span class="flex items-center gap-2">
+				<Accordion.Item value={String(i)} data-testid="test-result">
+					<Accordion.Trigger class="py-1.5 text-sm font-normal hover:no-underline">
+						<span class="flex flex-1 justify-between gap-3 pr-2">
+							<span>{result.applicationName} × {result.environmentName}</span>
 							{#if result.problems.length === 0}
-								<ThumbsUpIcon class="size-4 text-success" />
+								<strong class="text-state-good">Passed</strong>
 							{:else}
-								<ThumbsDownIcon class="size-4 text-destructive" />
+								<strong class="text-state-bad">Failed</strong>
 							{/if}
-							{result.applicationName} × {result.environmentName}
 						</span>
 					</Accordion.Trigger>
 					<Accordion.Content>
 						{#if result.problems.length > 0}
-							<ul class="mb-2 list-disc pl-5 text-sm text-destructive">
+							<ul class="mb-2 list-disc pl-5 text-sm text-state-bad">
 								{#each result.problems as problem, p (p)}
 									<li>{problem}</li>
 								{/each}
 							</ul>
 						{/if}
-						{#if result.resolvedJson}
+						<!-- Only when open: closed content stays mounted, and there can be hundreds of results. -->
+						{#if result.resolvedJson && openPanels.includes(String(i))}
 							<JsonEditor value={result.resolvedJson} readOnly height="auto" maxHeight="260px" />
 						{/if}
 					</Accordion.Content>

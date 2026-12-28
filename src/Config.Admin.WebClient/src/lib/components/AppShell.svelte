@@ -54,7 +54,8 @@
 				<span class="font-semibold">Configuration Admin</span>
 			</header>
 
-			<main class="flex-1 p-4 md:p-6">
+			<!-- The editor workbench uses the full width, up to the edges. -->
+			<main class="flex-1 p-4 has-[[data-workbench]]:p-0 md:p-6">
 				<ErrorBanner />
 				{@render children()}
 			</main>

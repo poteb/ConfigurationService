@@ -222,6 +222,7 @@ public class McpReadToolsTests
         Assert.AreEqual(Env1, byName["Test"].GetProperty("id").GetString());
         Assert.IsTrue(byName["Test"].GetProperty("agentsMayWrite").GetBoolean());
         Assert.IsFalse(byName["Prod"].GetProperty("agentsMayWrite").GetBoolean());
+        CollectionAssert.AreEquivalent(new[] { "id", "name", "agentsMayWrite" }, byName["Test"].EnumerateObject().Select(p => p.Name));
     }
 
     [Test]

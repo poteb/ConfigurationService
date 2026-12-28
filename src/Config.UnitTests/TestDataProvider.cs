@@ -126,6 +126,16 @@ public class TestDataProvider : IAdminDataProvider
         throw new System.NotImplementedException();
     }
 
+    public Task<Dictionary<string, string>> GetEnvironmentColorGroups(CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
+    public Task<bool> SetEnvironmentColorGroup(string id, string value, System.Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        throw new System.NotSupportedException();
+    }
+
     public Task<bool> SetAgentsMayWrite(string id, bool value, System.Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
     {
         throw new System.NotSupportedException();

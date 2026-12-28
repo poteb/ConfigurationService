@@ -1,3 +1,4 @@
+import type { ColorGroup } from '#lib/environments/colorGroups.js';
 import type { components } from './generated';
 import { deleteJson, getJson, postJson, putJson, seg, type ApiResult } from './client';
 
@@ -98,6 +99,8 @@ export const deleteEnvironment = (id: string): Promise<ApiResult<void>> =>
 /** Admin only. */
 export const setAgentsMayWrite = (envId: string, value: boolean): Promise<ApiResult<void>> =>
 	putJson(`Environments/${seg(envId)}/agents-may-write`, { value });
+export const setColorGroup = (envId: string, value: ColorGroup): Promise<ApiResult<void>> =>
+	putJson(`Environments/${seg(envId)}/color-group`, { value });
 
 // Settings / ApiKeys / DependencyGraph
 export const getSettings = (): Promise<ApiResult<SettingsResponse>> => getJson('Settings');

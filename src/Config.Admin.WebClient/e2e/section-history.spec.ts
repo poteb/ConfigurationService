@@ -32,9 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 async function loadSectionHistory(page: Page) {
 	await page.goto('/EditConfiguration/cfg-database');
-	// Sections start collapsed; the History panel is inside the section.
-	await page.getByRole('button', { name: 'Expand all' }).first().click();
-	await page.getByRole('button', { name: 'Load', exact: true }).click();
+	await page.getByRole('tab', { name: 'History' }).click();
 	await expect(page.getByTestId('section-history-entry').first()).toBeVisible();
 	return page.getByTestId('section-history-entry');
 }
@@ -73,4 +71,24 @@ test('an entry without updatedBy (older API) shows unknown', async ({ page }) =>
 	await expect(entries).toHaveCount(1);
 	await expect(entries.nth(0)).toContainText('unknown');
 	await expect(entries.nth(0).getByTestId('section-history-note')).toHaveCount(0);
+});
+
+test('a failed reload shows the error without the old entries; "Try again" loads them', async ({
+	page
+}) => {
+	fixtures.sectionHistory = [entry('{"A":1}', {})];
+	const entries = await loadSectionHistory(page);
+	let fail = true;
+	await page.route('**/localhost:34246/Configurations/history', (route) =>
+		fail
+			? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, body: '' })
+			: route.fallback()
+	);
+	await page.getByRole('button', { name: 'Reload', exact: true }).click();
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(entries).toHaveCount(0);
+	await expect(page.getByText('No history.')).toHaveCount(0);
+	fail = false;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(entries).toHaveCount(1);
 });

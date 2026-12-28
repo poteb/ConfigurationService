@@ -59,19 +59,21 @@ test.beforeEach(async ({ page }) => {
 
 async function openHistory(page: Page) {
 	await page.goto('/EditConfiguration/cfg-database');
-	await page.getByRole('button', { name: 'Version history' }).click();
+	await page.getByRole('button', { name: 'Version history', exact: true }).click();
 	await expect(page.getByTestId('revision-current')).toBeVisible();
 }
 
-test('history is collapsed and loads on open: current state first, then entries with authors', async ({
+test('history is closed and loads once: current state first, then entries with authors', async ({
 	page
 }) => {
 	await page.goto('/EditConfiguration/cfg-database');
-	await expect(page.getByRole('button', { name: 'Version history' })).toBeVisible();
-	expect(fixtures.revisionsRequests).toBe(0);
+	await expect(page.getByRole('button', { name: 'Version history', exact: true })).toBeVisible();
+	// The details show the version, so the first page loads after the page is shown.
+	await expect(page.getByTestId('current-version')).toHaveText('Version 4');
+	expect(fixtures.revisionsRequests).toBe(1);
 	await expect(page.getByTestId('revision-current')).toHaveCount(0);
 
-	await page.getByRole('button', { name: 'Version history' }).click();
+	await page.getByRole('button', { name: 'Version history', exact: true }).click();
 	const rows = page.getByRole('row');
 	await expect(page.getByTestId('revision-current')).toBeVisible();
 	// The header row, then Current, then the entries newest first.
@@ -143,7 +145,9 @@ test('after a revert the editor stays locked until the reverted version has load
 	});
 	await openHistory(page);
 	const fields = page.getByTestId('editor-fields');
-	const sections = page.getByTestId('editor-sections');
+	const lockedParts = ['editor-actions', 'editor-sections', 'editor-section'].map((id) =>
+		page.getByTestId(id)
+	);
 	await expect(fields).not.toHaveAttribute('inert');
 
 	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
@@ -155,18 +159,18 @@ test('after a revert the editor stays locked until the reverted version has load
 	await expect(dialog.getByRole('button', { name: 'Reloading…' })).toBeDisabled();
 	await expect(dialog.getByText('Reverted. Reloading the configuration…')).toBeVisible();
 	await expect(fields).toHaveAttribute('inert');
-	await expect(sections).toHaveAttribute('inert');
+	for (const part of lockedParts) await expect(part).toHaveAttribute('inert');
 	await expect(page.getByTestId('revert-reloading')).toBeVisible();
 
 	// Dismissing the dialog does not unlock the editor.
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
 	await expect(fields).toHaveAttribute('inert');
-	await expect(sections).toHaveAttribute('inert');
+	for (const part of lockedParts) await expect(part).toHaveAttribute('inert');
 
 	release();
 	await expect(fields).not.toHaveAttribute('inert');
-	await expect(sections).not.toHaveAttribute('inert');
+	for (const part of lockedParts) await expect(part).not.toHaveAttribute('inert');
 	await expect(page.getByTestId('revert-reloading')).toHaveCount(0);
 	await expect(page.getByLabel('Name', { exact: true })).toBeEditable();
 });
@@ -245,4 +249,45 @@ test('Revert to this version is disabled while the editor has unsaved changes', 
 	await expect(page.getByRole('button', { name: 'Revert to this version' }).first()).toBeDisabled();
 	await page.getByRole('button', { name: 'Revert to this version' }).first().locator('..').hover();
 	await expect(page.getByText('Save or discard your changes first').first()).toBeVisible();
+});
+
+test('when the reverted version does not load, the old form stays locked until a retry works', async ({
+	page
+}) => {
+	let fail = true;
+	await page.route('**/localhost:34246/Configurations/cfg-database', async (route) => {
+		if (route.request().method() === 'GET' && fixtures.revertApplyRequests.length > 0 && fail)
+			return route.fulfill({
+				status: 500,
+				headers: { 'Access-Control-Allow-Origin': '*' },
+				body: ''
+			});
+		await route.fallback();
+	});
+	await openHistory(page);
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect(page.getByText('The reverted version could not be loaded.')).toBeVisible();
+	await expect(page.getByTestId('editor-fields')).toHaveAttribute('inert');
+	await expect(page.getByTestId('editor-actions')).toHaveAttribute('inert');
+	await expect(page.getByRole('button', { name: 'Revert to this version' }).first()).toBeDisabled();
+
+	fail = false;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByTestId('editor-fields')).not.toHaveAttribute('inert');
+	await expect(page.getByText('The reverted version could not be loaded.')).toHaveCount(0);
+});
+
+test('an opened section history loads again after a revert', async ({ page }) => {
+	let requests = 0;
+	page.on('request', (r) => {
+		if (r.method() === 'POST' && r.url().endsWith('/Configurations/history')) requests++;
+	});
+	await page.goto('/EditConfiguration/cfg-database');
+	await page.getByRole('tab', { name: 'History' }).click();
+	await expect.poll(() => requests).toBe(1);
+	await page.getByRole('button', { name: 'Version history', exact: true }).click();
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect.poll(() => requests).toBe(2);
 });

@@ -445,7 +445,7 @@ public class AdminDataProvider : IAdminDataProvider
 
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
     {
-        // Name only: "Agents may write" changes only through SetAgentsMayWrite.
+        // Name only: "Agents may write" and the color group change only through their own setters.
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
@@ -475,13 +475,27 @@ public class AdminDataProvider : IAdminDataProvider
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    public async Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken) =>
+        await UpdateEnvironment("UPDATE [Environments] SET [AgentsMayWrite] = @value WHERE [Id] = @id", new { id, value }, audit, cancellationToken);
+
+    public async Task<Dictionary<string, string>> GetEnvironmentColorGroups(CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        var rows = await conn.QueryAsync<(string Id, string ColorGroup)>(new CommandDefinition(
+            "SELECT [Id], [ColorGroup] FROM [Environments]", cancellationToken: cancellationToken));
+        return rows.ToDictionary(r => r.Id, r => r.ColorGroup);
+    }
+
+    public async Task<bool> SetEnvironmentColorGroup(string id, string value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken) =>
+        await UpdateEnvironment("UPDATE [Environments] SET [ColorGroup] = @value WHERE [Id] = @id", new { id, value }, audit, cancellationToken);
+
+    /// <summary>One environment update and its audit row in one transaction, under the write lock. False (nothing written) when no row matches.</summary>
+    private async Task<bool> UpdateEnvironment(string sql, object parameters, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
     {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
-        var rows = await conn.ExecuteAsync(new CommandDefinition(
-            "UPDATE [Environments] SET [AgentsMayWrite] = @value WHERE [Id] = @id", new { id, value }, transaction, cancellationToken: cancellationToken));
+        var rows = await conn.ExecuteAsync(new CommandDefinition(sql, parameters, transaction, cancellationToken: cancellationToken));
         if (rows == 0)
         {
             await transaction.RollbackAsync(cancellationToken);

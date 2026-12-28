@@ -173,6 +173,44 @@ public class SqlServerAdminDataProviderTests
     }
 
     [Test]
+    public async Task InsertConfiguration_SectionSentAsDeleted_IsStoredAsDeleted()
+    {
+        ConfigurationHeader Header(bool deleted) => new()
+        {
+            Id = "h1", Name = "Config", CreatedUtc = DateTime.UtcNow, UpdateUtc = DateTime.UtcNow, IsActive = true,
+            Configurations = new List<Configuration>
+            {
+                new() { Id = "c1", HeaderId = "h1", Json = "{}", IsActive = true, Applications = new List<string>(), Environments = new List<string>() },
+                new() { Id = "c2", HeaderId = "h1", Json = "{}", IsActive = true, Deleted = deleted, Applications = new List<string>(), Environments = new List<string>() }
+            }
+        };
+        await _sut.InsertConfiguration(Header(false), CancellationToken.None);
+        await _sut.InsertConfiguration(Header(true), CancellationToken.None);
+
+        var stored = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.IsTrue(stored.Configurations.Single(c => c.Id == "c2").Deleted);
+        Assert.IsFalse(stored.Configurations.Single(c => c.Id == "c1").Deleted);
+    }
+
+    [Test]
+    public async Task InsertSecret_SectionSentAsDeleted_IsStoredAsDeleted()
+    {
+        SecretHeader Header(bool deleted) => new()
+        {
+            Id = "sh1", Name = "Secret", CreatedUtc = DateTime.UtcNow, UpdateUtc = DateTime.UtcNow, IsActive = true,
+            Secrets = new List<Secret>
+            {
+                new() { Id = "s1", HeaderId = "sh1", Value = "a", ValueType = "", IsActive = true, Deleted = deleted, Applications = new List<string>(), Environments = new List<string>() }
+            }
+        };
+        await _sut.InsertSecret(Header(false), CancellationToken.None);
+        await _sut.InsertSecret(Header(true), CancellationToken.None);
+
+        var conn = await _factory.CreateOpenConnection();
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<long>("SELECT [Deleted] FROM [Secrets] WHERE [Id] = 's1'"));
+    }
+
+    [Test]
     public async Task InsertConfiguration_SetsCreatedUtcOnConfigurations()
     {
         var createdUtc = new DateTime(2025, 6, 15, 10, 0, 0, DateTimeKind.Utc);
@@ -1333,6 +1371,74 @@ public class SqlServerAdminDataProviderTests
         Assert.CatchAsync(() => _sut.DeleteEnvironment("e1", CancellationToken.None));
 
         Assert.AreEqual(3, await VersionOf("h1"));
+    }
+
+    #endregion
+
+    #region Environment color group
+
+    [Test]
+    public async Task EnvironmentColorGroup_DefaultsToNone_AndARenameKeepsIt()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+        await _sut.UpsertEnvironment(new Environment { Id = "e2", Name = "Prod" }, CancellationToken.None);
+        await _sut.SetEnvironmentColorGroup("e2", "Production", (_, _, _) => Task.CompletedTask, CancellationToken.None);
+
+        await _sut.UpsertEnvironment(new Environment { Id = "e2", Name = "Live" }, CancellationToken.None);
+
+        var groups = await _sut.GetEnvironmentColorGroups(CancellationToken.None);
+        CollectionAssert.AreEquivalent(new Dictionary<string, string> { ["e1"] = "None", ["e2"] = "Production" }, groups);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_WithRealAuditHandler_UnderLock_GroupAndAuditRowCommitTogether()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        var audit = new AuditLogHandler(_factory);
+
+        var found = await _sut.SetEnvironmentColorGroup("e1", "Development",
+            (c, tx, _) => audit.AuditLogInTransaction(c, tx, "Environment", "e1", "10.0.0.1", "user1", null, "ColorGroupChanged", "Development"),
+            CancellationToken.None);
+
+        Assert.That(found, Is.True);
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(1));
+        Assert.AreEqual("Development", (await _sut.GetEnvironmentColorGroups(CancellationToken.None))["e1"]);
+        var row = await conn.QuerySingleAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("ColorGroupChanged", (string)row.Action);
+        Assert.AreEqual("Development", (string)row.Content);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_UnknownId_ReturnsFalse_NoAudit()
+    {
+        var audited = false;
+
+        var found = await _sut.SetEnvironmentColorGroup("nope", "Test", (_, _, _) => { audited = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        Assert.That(found, Is.False);
+        Assert.That(audited, Is.False);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_AuditThrows_GroupUnchanged()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _sut.SetEnvironmentColorGroup("e1", "Test", (_, _, _) => throw new InvalidOperationException("audit failed"), CancellationToken.None));
+
+        Assert.AreEqual("None", (await _sut.GetEnvironmentColorGroups(CancellationToken.None))["e1"]);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_DoesNotChangeTheDatabaseStamp()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+        var before = await _sut.ReadStamp(CancellationToken.None);
+
+        await _sut.SetEnvironmentColorGroup("e1", "Test", (_, _, _) => Task.CompletedTask, CancellationToken.None);
+
+        Assert.That(await _sut.ReadStamp(CancellationToken.None), Is.EqualTo(before));
     }
 
     #endregion

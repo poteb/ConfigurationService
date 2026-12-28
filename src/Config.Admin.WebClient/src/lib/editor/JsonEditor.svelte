@@ -145,6 +145,7 @@
 	{/if}
 	<div
 		bind:this={container}
+		class="[&_.cm-editor]:min-h-full"
 		style="height: {maxHeight ? 'auto' : height}; max-height: {maxHeight ?? height}; overflow: auto;"
 	></div>
 	{#if !readOnly && validation.status === 'invalid'}
