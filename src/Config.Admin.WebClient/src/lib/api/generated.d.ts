@@ -881,6 +881,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/Environments/{id}/color-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ColorGroupRequest"];
+                    "text/json": components["schemas"]["ColorGroupRequest"];
+                    "application/*+json": components["schemas"]["ColorGroupRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/Secrets": {
         parameters: {
             query?: never;
@@ -1565,6 +1606,9 @@ export interface components {
         ChangeRoleRequest: {
             role?: string | null;
         };
+        ColorGroupRequest: {
+            value?: string | null;
+        };
         Configuration: {
             headerId?: string | null;
             id?: string | null;
@@ -1668,6 +1712,7 @@ export interface components {
             id?: string | null;
             name?: string | null;
             agentsMayWrite?: boolean;
+            colorGroup?: string | null;
         };
         EnvironmentsResponse: {
             environments?: components["schemas"]["Environment"][] | null;

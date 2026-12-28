@@ -54,7 +54,8 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
             CREATE TABLE [Environments] (
                 [Id] TEXT PRIMARY KEY,
                 [Name] TEXT NOT NULL,
-                [AgentsMayWrite] INTEGER NOT NULL DEFAULT 0
+                [AgentsMayWrite] INTEGER NOT NULL DEFAULT 0,
+                [ColorGroup] TEXT NOT NULL DEFAULT 'None'
             );
 
             CREATE TABLE [Applications] (

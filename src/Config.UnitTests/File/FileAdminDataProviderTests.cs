@@ -408,6 +408,13 @@ public class FileAdminDataProviderTests
         Assert.ThrowsAsync<NotSupportedException>(() => _sut.SetAgentsMayWrite("e1", true, (_, _, _) => Task.CompletedTask, CancellationToken.None));
     }
 
+    [Test]
+    public async Task EnvironmentColorGroups_EmptyAndNotSettable()
+    {
+        Assert.That(await _sut.GetEnvironmentColorGroups(CancellationToken.None), Is.Empty);
+        Assert.ThrowsAsync<NotSupportedException>(() => _sut.SetEnvironmentColorGroup("e1", "Test", (_, _, _) => Task.CompletedTask, CancellationToken.None));
+    }
+
     #endregion
 
     #region DeleteConfiguration

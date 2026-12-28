@@ -53,6 +53,14 @@ public interface IAdminDataProvider : IDataProvider
     /// </summary>
     Task<bool> SetAgentsMayWrite(string id, bool value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The display color group per environment id. Separate from <c>GetEnvironments</c>, which Config.Api calls on every
+    /// resolution: a display-only column must not be able to stop that.
+    /// </summary>
+    Task<Dictionary<string, string>> GetEnvironmentColorGroups(CancellationToken cancellationToken);
+    /// <summary>Sets the display color group of an environment. Same transaction contract as <see cref="SetAgentsMayWrite"/>.</summary>
+    Task<bool> SetEnvironmentColorGroup(string id, string value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken);
+
     /// <summary>Inserts an application or renames it, under the write lock.</summary>
     Task UpsertApplication(DbModel.Application application, CancellationToken cancellationToken);
     /// <summary>Deletes an application and its junction rows in one transaction under the write lock.</summary>

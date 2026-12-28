@@ -1337,6 +1337,74 @@ public class SqlServerAdminDataProviderTests
 
     #endregion
 
+    #region Environment color group
+
+    [Test]
+    public async Task EnvironmentColorGroup_DefaultsToNone_AndARenameKeepsIt()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+        await _sut.UpsertEnvironment(new Environment { Id = "e2", Name = "Prod" }, CancellationToken.None);
+        await _sut.SetEnvironmentColorGroup("e2", "Production", (_, _, _) => Task.CompletedTask, CancellationToken.None);
+
+        await _sut.UpsertEnvironment(new Environment { Id = "e2", Name = "Live" }, CancellationToken.None);
+
+        var groups = await _sut.GetEnvironmentColorGroups(CancellationToken.None);
+        CollectionAssert.AreEquivalent(new Dictionary<string, string> { ["e1"] = "None", ["e2"] = "Production" }, groups);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_WithRealAuditHandler_UnderLock_GroupAndAuditRowCommitTogether()
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [Environments] ([Id], [Name]) VALUES ('e1', 'Dev')");
+        var audit = new AuditLogHandler(_factory);
+
+        var found = await _sut.SetEnvironmentColorGroup("e1", "Development",
+            (c, tx, _) => audit.AuditLogInTransaction(c, tx, "Environment", "e1", "10.0.0.1", "user1", null, "ColorGroupChanged", "Development"),
+            CancellationToken.None);
+
+        Assert.That(found, Is.True);
+        Assert.That(_sut.WriteLockCount, Is.EqualTo(1));
+        Assert.AreEqual("Development", (await _sut.GetEnvironmentColorGroups(CancellationToken.None))["e1"]);
+        var row = await conn.QuerySingleAsync("SELECT * FROM [AuditLog]");
+        Assert.AreEqual("ColorGroupChanged", (string)row.Action);
+        Assert.AreEqual("Development", (string)row.Content);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_UnknownId_ReturnsFalse_NoAudit()
+    {
+        var audited = false;
+
+        var found = await _sut.SetEnvironmentColorGroup("nope", "Test", (_, _, _) => { audited = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        Assert.That(found, Is.False);
+        Assert.That(audited, Is.False);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_AuditThrows_GroupUnchanged()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _sut.SetEnvironmentColorGroup("e1", "Test", (_, _, _) => throw new InvalidOperationException("audit failed"), CancellationToken.None));
+
+        Assert.AreEqual("None", (await _sut.GetEnvironmentColorGroups(CancellationToken.None))["e1"]);
+    }
+
+    [Test]
+    public async Task SetEnvironmentColorGroup_DoesNotChangeTheDatabaseStamp()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "e1", Name = "Dev" }, CancellationToken.None);
+        var before = await _sut.ReadStamp(CancellationToken.None);
+
+        await _sut.SetEnvironmentColorGroup("e1", "Test", (_, _, _) => Task.CompletedTask, CancellationToken.None);
+
+        Assert.That(await _sut.ReadStamp(CancellationToken.None), Is.EqualTo(before));
+    }
+
+    #endregion
+
     #region SetAgentsMayWrite
 
     private async Task<bool> AgentsMayWriteOf(string environmentId)

@@ -7,6 +7,7 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **Secret** — A named value with the same header/section structure as a configuration, but each section holds a single plain-text value instead of JSON. Secrets have no tests and no history.
 - **Application** — A consuming program. One of the two scoping dimensions for sections.
 - **Environment** — A deployment context (e.g. test, production). The other scoping dimension.
+- **Color group** — The kind of an environment for display: None, Development, Test, Staging or Production. It colors the environment in the admin UI and never affects resolution. Avoid: tier, environment type.
 - **$ref** — Reference syntax `$ref:ConfigName#Property/Path` inside configuration JSON. Resolves to the referenced configuration's value at that path; an empty path after `#` takes the entire configuration.
 - **$refs** — Secret reference syntax `$refs:SecretName#` inside configuration JSON. Never resolved server-side; the literal string passes through to the client, where the middleware's `ISecretResolver` fetches the value from Config.Api's `/Secrets` endpoint on first use (lazy, cached per process).
 - **Base convention** — A property named `base`/`Base` inside an object: its resolved value replaces the parent object entirely.
@@ -15,7 +16,7 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **Revert** — A forward change that sets a Header's content back to the content of one earlier history entry. History is never deleted or rewritten. Avoid: rollback, undo.
 - **Unhandled application / environment** — An application or environment not covered by any active section of a header. Shown on the editor as a coverage gap.
 - **Test** — Resolving one section's JSON through the parser for one Application × Environment combination. A section's test runs all combinations; a header's test runs all its sections.
-- **Usage** — An occurrence of a configuration referencing an entity (configuration, application, or environment), derived from the dependency graph. Always loaded on demand.
+- **Usage** — An occurrence of a configuration referencing an entity (configuration, application, or environment), derived from the dependency graph. Loads by itself after the page is shown on the configuration editor; on demand on the Applications and Environments pages.
 - **API key** — The `X-API-Key` credential used by middleware clients calling the public Config API. Admin-client keys use the `csk_` prefix. Not a login mechanism for humans; the Admin API uses Sessions instead.
 
 ## Admin identity & access

@@ -34,16 +34,31 @@ public class EnvironmentsController : ControllerBase
     {
         try
         {
-            var response = new EnvironmentsResponse
-            {
-                Environments = EnvironmentMapper.ToApi(await _dataProvider.GetEnvironments(cancellationToken))
-            };
-            return Ok(response);
+            var environments = EnvironmentMapper.ToApi(await _dataProvider.GetEnvironments(cancellationToken));
+            var colorGroups = await GetColorGroups(cancellationToken);
+            foreach (var environment in environments)
+                if (colorGroups.TryGetValue(environment.Id, out var colorGroup))
+                    environment.ColorGroup = colorGroup;
+            return Ok(new EnvironmentsResponse { Environments = environments });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to get environments");
             return Problem(ex.Message);
+        }
+    }
+
+    /// <summary>A color is display only: when it cannot be read (e.g. the column is missing), the list is returned without it.</summary>
+    private async Task<Dictionary<string, string>> GetColorGroups(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _dataProvider.GetEnvironmentColorGroups(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Failed to get the environment color groups; every environment is returned without one");
+            return new Dictionary<string, string>();
         }
     }
 
@@ -89,6 +104,33 @@ public class EnvironmentsController : ControllerBase
             _logger.LogError(ex, "Failed to set \"Agents may write\" on environment {EnvironmentId}", id);
             // A fixed text: the exception message can hold database details.
             return Problem("Failed to change \"Agents may write\".");
+        }
+    }
+
+    /// <summary>Any real user, as for a rename: the group is display only.</summary>
+    [HttpPut("{id}/color-group")]
+    public async Task<ActionResult> SetColorGroup(string id, [FromBody] ColorGroupRequest request, CancellationToken cancellationToken)
+    {
+        if (!Model.EnvironmentColorGroups.IsValid(request.Value))
+            return BadRequest(new { errors = new[] { $"The color group must be one of: {string.Join(", ", Model.EnvironmentColorGroups.All)}." } });
+
+        try
+        {
+            var callerIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var username = User.Identity?.IsAuthenticated == true ? User.Identity.Name : null;
+            var found = await _dataProvider.SetEnvironmentColorGroup(id, request.Value,
+                (conn, tx, _) => _auditLogHandler.AuditLogInTransaction(conn, tx, "Environment", id, callerIp, username, null, "ColorGroupChanged", request.Value),
+                cancellationToken);
+            if (!found) return NotFound();
+
+            _logger.LogInformation("Environment {EnvironmentId} color group set to {Value}", id, request.Value);
+            return Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set the color group of environment {EnvironmentId}", id);
+            // A fixed text: the exception message can hold database details.
+            return Problem("Failed to change the color group.");
         }
     }
 

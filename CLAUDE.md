@@ -83,6 +83,7 @@ Located in `src/Config.Middleware/`:
 - **$ref syntax**: `$ref:ConfigName#PropertyPath` resolves references; empty path after `#` takes the entire config
 - **"Base" convention**: A property named `base`/`Base` causes its resolved value to replace the parent object entirely
 - **Application/Environment scoping**: Configurations can be scoped to specific apps and environments for per-context overrides
+- **Color group**: display-only group of an environment (`Environments.ColorGroup`, script 25, `PUT Environments/{id}/color-group`). Read through `IAdminDataProvider.GetEnvironmentColorGroups`, never through `GetEnvironments`: Config.Api calls that on every resolution
 - **Glossary**: `CONTEXT.md` at the repo root is the ubiquitous language; ADRs live in `docs/adr/`
 
 ## Testing

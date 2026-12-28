@@ -173,6 +173,7 @@ public class ConfigurationsController : ControllerBase
         try
         {
             _dataProvider.DeleteConfiguration(id, permanent, User.Identity?.Name);
+            _memoryCache.Remove(DependencyGraphService.CacheName);
             if (!permanent)
                 await this.AuditLog(id, "Delete", _auditLogHandler.AuditLogConfiguration);
             _logger.LogInformation("Configuration header {HeaderId} deleted", id);
