@@ -112,6 +112,6 @@ Azure Pipelines (`azure-pipelines.yml`) triggers on main, builds the middleware 
 ### TeamCity (PR gate, agents)
 
 - The VCS triggers are off: queue each build for the PR branch yourself (`df-build-deploy` Stage 2). `main` has no required status checks.
-- PR gate (shared step 2): **Build Admin Api (pote)** (`ConfigurationService_BuildAdminApi`) and **Build Admin Client Svelte (pote)** (`ConfigurationService_BuildAdminClientSveltePote`).
+- PR gate (shared step 2): **Build Admin Api (pote)** (`ConfigurationService_BuildAdminApi`) and **Build Admin Client Svelte (pote)** (`ConfigurationService_BuildAdminClientSveltePote`). A PR that changes only `src/Config.Admin.WebClient/` needs only the Client Svelte build; a PR that changes only .NET code needs only the Admin Api build. Dockets in `Tasks/` do not count as a change here.
 - **Build API (pote)** (`ConfigurationService_Build`) is not a gate: it is red since the Blazor client was removed, because its "Restore" step still restores the deleted `src/Config.Admin.WebClient/Config.Admin.WebClient.sln` (last green build 2026-03-24). A human must fix the configuration. Config.Api builds in `src/Config.sln`. The paused "(legacy) Build Admin Client (pote)" is not a gate.
 - Tests: no TeamCity configuration runs the .NET unit tests (`dotnet test` runs only locally); the Admin Client Svelte configuration runs `npm test` (vitest). No configuration runs the e2e suite.
