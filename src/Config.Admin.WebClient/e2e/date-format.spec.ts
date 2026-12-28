@@ -184,9 +184,9 @@ for (const c of cases) {
 			const main = page.locator('main');
 			// The first dev-server compile of the editor can be slow.
 			await expect(main.getByRole('heading', { name: 'Database' })).toBeVisible({ timeout: 20_000 });
-			await expect(main.getByText(`Created: ${c.text.headerCreated}`)).toBeVisible();
+			await expect(main.getByText(`Created ${c.text.headerCreated}`)).toBeVisible();
 
-			await page.getByRole('button', { name: 'Version history' }).click();
+			await page.getByRole('button', { name: 'Version history', exact: true }).click();
 			const current = page.getByTestId('revision-current');
 			await expect(current.locator('time')).toHaveText(c.text.revisionCurrent);
 			await expect(current.locator('time')).toHaveAttribute('title', '2026-12-09T10:00:00.000Z');
@@ -200,9 +200,8 @@ for (const c of cases) {
 			await expect(entries.nth(1).locator('time')).toHaveText(c.text.revisionOld);
 			await expect(entries.nth(1)).toContainText(`before ${c.text.revisionOld}`);
 
-			// Sections start collapsed.
-			await page.getByRole('button', { name: 'Expand all' }).first().click();
-			await page.getByRole('button', { name: 'Load', exact: true }).click();
+			await page.getByRole('button', { name: 'Close version history' }).click();
+			await page.getByRole('tab', { name: 'History' }).click();
 			await expect(main.getByText(c.text.sectionHistory)).toBeVisible();
 			await expect(main.getByText(c.text.sectionHistory).locator('xpath=self::time')).toHaveAttribute(
 				'title',
@@ -230,14 +229,17 @@ for (const c of cases) {
 			expect(layout.gap).toBeGreaterThanOrEqual(0);
 			expect(layout.gap).toBeLessThan(12);
 
-			// Created + current + 2 history entries + 1 section history entry.
-			await expectDates(main, c.pattern, 5);
+			// Created + saved + 1 section history entry; with the version history also current + 2 entries.
+			await expectDates(main, c.pattern, 3);
+			await page.getByRole('button', { name: 'Version history', exact: true }).click();
+			await expect(current).toBeVisible();
+			await expectDates(main, c.pattern, 6);
 			await expectNoRawIso(page);
 		});
 
 		test('Revert dialog and its toast', async ({ page }) => {
 			await page.goto('/EditConfiguration/cfg-database');
-			await page.getByRole('button', { name: 'Version history' }).click();
+			await page.getByRole('button', { name: 'Version history', exact: true }).click();
 			await page.getByRole('button', { name: 'Revert to this version' }).first().click();
 
 			const dialog = page.getByRole('dialog');

@@ -34,6 +34,7 @@ public class EnvironmentsControllerTests
     public void SetUp()
     {
         _dataProvider = Substitute.For<IAdminDataProvider>();
+        _dataProvider.GetEnvironmentColorGroups(Arg.Any<CancellationToken>()).Returns(new Dictionary<string, string>());
         _auditLogHandler = Substitute.For<IAuditLogHandler>();
         _memoryCache = new MemoryCache(new MemoryCacheOptions());
         _controller = new EnvironmentsController(Substitute.For<ILogger<EnvironmentsController>>(), _dataProvider, _memoryCache, _auditLogHandler);
@@ -157,5 +158,88 @@ public class EnvironmentsControllerTests
         var response = (EnvironmentsResponse)((OkObjectResult)result.Result!).Value!;
         Assert.That(response.Environments.Single(e => e.Id == "e1").AgentsMayWrite, Is.True);
         Assert.That(response.Environments.Single(e => e.Id == "e2").AgentsMayWrite, Is.False);
+    }
+
+    [Test]
+    public void SetColorGroup_IsPutOnItsOwnRoute_ForEveryRealUser()
+    {
+        var method = typeof(EnvironmentsController).GetMethod(nameof(EnvironmentsController.SetColorGroup))!;
+        Assert.IsEmpty(method.GetCustomAttributes(typeof(AuthorizeAttribute), false), "the class policy RealUser applies");
+        var put = method.GetCustomAttributes(typeof(HttpPutAttribute), false).Cast<HttpPutAttribute>().Single();
+        Assert.AreEqual("{id}/color-group", put.Template);
+    }
+
+    [Test]
+    public async Task SetColorGroup_Valid_Returns200_AuditsInSameTransaction()
+    {
+        var conn = Substitute.For<DbConnection>();
+        var tx = Substitute.For<DbTransaction>();
+        _dataProvider.SetEnvironmentColorGroup("e1", "Staging", Arg.Any<Func<DbConnection, DbTransaction, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await call.ArgAt<Func<DbConnection, DbTransaction, CancellationToken, Task>>(2)(conn, tx, CancellationToken.None);
+                return true;
+            });
+
+        var result = await _controller.SetColorGroup("e1", new ColorGroupRequest { Value = "Staging" }, CancellationToken.None);
+
+        Assert.IsInstanceOf<OkResult>(result);
+        await _auditLogHandler.Received(1).AuditLogInTransaction(conn, tx, "Environment", "e1", "10.0.0.7", "admin1", null, "ColorGroupChanged", "Staging");
+    }
+
+    [TestCase("")]
+    [TestCase("staging")]
+    [TestCase("Facilities")]
+    [TestCase(null)]
+    public async Task SetColorGroup_UnknownValue_Returns400_WritesNothing(string? value)
+    {
+        var result = await _controller.SetColorGroup("e1", new ColorGroupRequest { Value = value! }, CancellationToken.None);
+
+        Assert.IsInstanceOf<BadRequestObjectResult>(result);
+        await _dataProvider.DidNotReceiveWithAnyArgs().SetEnvironmentColorGroup(default!, default!, default!, default);
+    }
+
+    [Test]
+    public async Task SetColorGroup_UnknownId_Returns404()
+    {
+        _dataProvider.SetEnvironmentColorGroup(default!, default!, default!, default).ReturnsForAnyArgs(false);
+
+        Assert.IsInstanceOf<NotFoundResult>(await _controller.SetColorGroup("nope", new ColorGroupRequest { Value = "Test" }, CancellationToken.None));
+    }
+
+    [Test]
+    public async Task SetColorGroup_Failure_Returns500WithFixedMessage()
+    {
+        _dataProvider.SetEnvironmentColorGroup(default!, default!, default!, default)
+            .ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("Login failed on server db01")));
+
+        var problem = (ObjectResult)await _controller.SetColorGroup("e1", new ColorGroupRequest { Value = "Test" }, CancellationToken.None);
+
+        Assert.AreEqual(500, problem.StatusCode);
+        Assert.AreEqual("Failed to change the color group.", ((ProblemDetails)problem.Value!).Detail);
+    }
+
+    [Test]
+    public async Task GetAll_ReturnsColorGroup_NoneWhenNotStored()
+    {
+        _dataProvider.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<DbEnvironment> { new() { Id = "e1", Name = "Dev" }, new() { Id = "e2", Name = "New" } });
+        _dataProvider.GetEnvironmentColorGroups(Arg.Any<CancellationToken>()).Returns(new Dictionary<string, string> { ["e1"] = "Development" });
+
+        var response = (EnvironmentsResponse)((OkObjectResult)(await _controller.GetAll(CancellationToken.None)).Result!).Value!;
+
+        Assert.AreEqual("Development", response.Environments.Single(e => e.Id == "e1").ColorGroup);
+        Assert.AreEqual("None", response.Environments.Single(e => e.Id == "e2").ColorGroup);
+    }
+
+    [Test]
+    public async Task GetAll_ColorGroupsCannotBeRead_StillReturnsTheEnvironments()
+    {
+        _dataProvider.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<DbEnvironment> { new() { Id = "e1", Name = "Dev" } });
+        _dataProvider.GetEnvironmentColorGroups(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<Dictionary<string, string>>(new InvalidOperationException("Invalid column name 'ColorGroup'")));
+
+        var response = (EnvironmentsResponse)((OkObjectResult)(await _controller.GetAll(CancellationToken.None)).Result!).Value!;
+
+        Assert.AreEqual("None", response.Environments.Single().ColorGroup);
     }
 }

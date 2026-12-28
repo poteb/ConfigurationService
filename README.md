@@ -760,6 +760,14 @@ The build output can be hosted on any static file server. A `web.config` with th
 1. Before you restore the old binary, set `Mcp:Enabled: false`, so that the new binary, when it is deployed again, does not accept the old tokens at once.
 2. When you turn MCP on again after a rollback, first delete all tokens (`DELETE FROM [PersonalAccessTokens]`), so no token outlives a reset or delete done during the rollback. Users then create new tokens.
 
+### Upgrading to the environment color groups
+
+1. Run `25_AlterEnvironments_AddColorGroup.sql` first. It is additive and safe to run twice; the running old binaries keep working against the new schema.
+2. Deploy the Admin API, then the Admin Client. Config.Api does not read the column and needs no deploy for this.
+3. Set the color group of each environment on the Environments page. Until then every environment is neutral (`None`).
+
+To roll back, restore the old binaries and leave the column.
+
 ### Correcting migrated history times
 
 Only for a SQL Server database that an older `Config.SqlMigration` filled from the file provider: its Version history shows "Replaced at" times that are 1 or 2 hours too late, or the time of the migration. `24_FixMigratedHistoryTimes.sql` corrects them. It does not depend on a deploy and is safe to run again.

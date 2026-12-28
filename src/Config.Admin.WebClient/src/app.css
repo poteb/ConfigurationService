@@ -26,8 +26,22 @@
 	--input: oklch(0.92 0.004 286.32);
 	--ring: oklch(0.705 0.015 286.067);
 	--radius: 0.5rem;
-	--panel-even: oklch(0.975 0.001 286.375);
-	--panel-odd: oklch(0.945 0.002 286.375);
+	--link: #1f4e9e;
+	/* State text on the page background. */
+	--state-good: #17693a;
+	--state-warn: #8f4a00;
+	--state-bad: #b3261e;
+	/* Color groups of environments (src/lib/environments/colorGroups.ts). */
+	--group-none: var(--secondary);
+	--group-none-ink: var(--secondary-foreground);
+	--group-development: #cde9e4;
+	--group-development-ink: #0b4540;
+	--group-test: #1f5fbf;
+	--group-test-ink: #ffffff;
+	--group-staging: #ffc247;
+	--group-staging-ink: #2b1b00;
+	--group-production: #a61b12;
+	--group-production-ink: #ffffff;
 }
 
 .dark {
@@ -53,8 +67,18 @@
 	--border: oklch(1 0 0 / 10%);
 	--input: oklch(1 0 0 / 15%);
 	--ring: oklch(0.552 0.016 285.938);
-	--panel-even: oklch(0.19 0.005 285.885);
-	--panel-odd: oklch(0.24 0.006 286.033);
+	--link: #9cc3ff;
+	--state-good: #7bd69b;
+	--state-warn: #ffb85c;
+	--state-bad: #ff9a90;
+	--group-development: #17423e;
+	--group-development-ink: #bff0e8;
+	--group-test: #82b4ff;
+	--group-test-ink: #0a1e3f;
+	--group-staging: #ffc247;
+	--group-staging-ink: #2b1b00;
+	--group-production: #ff8478;
+	--group-production-ink: #330603;
 }
 
 @theme inline {
@@ -79,8 +103,20 @@
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
-	--color-panel-even: var(--panel-even);
-	--color-panel-odd: var(--panel-odd);
+	--color-link: var(--link);
+	--color-state-good: var(--state-good);
+	--color-state-warn: var(--state-warn);
+	--color-state-bad: var(--state-bad);
+	--color-group-none: var(--group-none);
+	--color-group-none-ink: var(--group-none-ink);
+	--color-group-development: var(--group-development);
+	--color-group-development-ink: var(--group-development-ink);
+	--color-group-test: var(--group-test);
+	--color-group-test-ink: var(--group-test-ink);
+	--color-group-staging: var(--group-staging);
+	--color-group-staging-ink: var(--group-staging-ink);
+	--color-group-production: var(--group-production);
+	--color-group-production-ink: var(--group-production-ink);
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);

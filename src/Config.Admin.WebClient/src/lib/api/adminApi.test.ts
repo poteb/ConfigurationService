@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setRuntimeConfigForTests } from '#lib/runtime-config.js';
 import { resetSessionForTests } from '#lib/auth/session.svelte.js';
-import { applyRevert, getRevisions, previewRevert, setAgentsMayWrite } from './adminApi';
+import { applyRevert, getRevisions, previewRevert, setAgentsMayWrite, setColorGroup } from './adminApi';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
@@ -37,6 +37,13 @@ describe('environment flag and revert helpers', () => {
 		await setAgentsMayWrite('env 1', true);
 		expect(calls).toEqual([
 			{ url: 'http://api.test/Environments/env%201/agents-may-write', method: 'PUT', body: { value: true } }
+		]);
+	});
+
+	it('setColorGroup sends PUT Environments/{id}/color-group {value}', async () => {
+		await setColorGroup('env 1', 'Staging');
+		expect(calls).toEqual([
+			{ url: 'http://api.test/Environments/env%201/color-group', method: 'PUT', body: { value: 'Staging' } }
 		]);
 	});
 

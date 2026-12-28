@@ -31,6 +31,9 @@ public class DependencyGraphService : IDependencyGraphService
         var environments = await _adminDataProvider.GetEnvironments(cancellationToken);
         var applications = await _adminDataProvider.GetApplications(cancellationToken);
         var configurationHeadersDb = await _adminDataProvider.GetAllConfigurationHeaders(cancellationToken);
+        // A soft-deleted section is never resolved, so its references are not usages.
+        foreach (var header in configurationHeadersDb)
+            header.Configurations = header.Configurations.Where(c => !c.Deleted).ToList();
         var configurationHeadersApi = ConfigurationMapper.ToApi(configurationHeadersDb, applications, environments);
 
         parser.TrackingAction = (from, to) =>

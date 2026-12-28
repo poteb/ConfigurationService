@@ -12,6 +12,7 @@ using NSubstitute;
 using NUnit.Framework;
 using pote.Config.Admin.Api.Controllers;
 using pote.Config.Admin.Api.Helpers;
+using pote.Config.Admin.Api.Services;
 using pote.Config.Admin.Api.Model;
 using pote.Config.Admin.Api.Model.RequestResponse;
 using pote.Config.DataProvider.Interfaces;
@@ -23,16 +24,17 @@ public class ConfigurationsControllerTests
 {
     private ConfigurationsController _controller = null!;
     private IAdminDataProvider _dataProvider = null!;
+    private MemoryCache _memoryCache = null!;
 
     [SetUp]
     public void Setup()
     {
         var logger = Substitute.For<ILogger<ConfigurationsController>>();
         _dataProvider = Substitute.For<IAdminDataProvider>();
-        var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        _memoryCache = new MemoryCache(new MemoryCacheOptions());
         var auditLogHandler = Substitute.For<IAuditLogHandler>();
         auditLogHandler.AuditLogConfiguration(default!, default!, default, default!, default!).ReturnsForAnyArgs(Task.CompletedTask);
-        _controller = new ConfigurationsController(logger, _dataProvider, memoryCache, auditLogHandler);
+        _controller = new ConfigurationsController(logger, _dataProvider, _memoryCache, auditLogHandler);
         _controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -67,6 +69,17 @@ public class ConfigurationsControllerTests
 
         Assert.That(result, Is.InstanceOf<OkResult>());
         _dataProvider.Received(1).DeleteConfiguration("h1", false, "jdoe");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Delete_ClearsTheDependencyGraphCache(bool permanent)
+    {
+        _memoryCache.Set(DependencyGraphService.CacheName, new object());
+
+        await _controller.Delete("h1", permanent);
+
+        Assert.That(_memoryCache.TryGetValue(DependencyGraphService.CacheName, out _), Is.False);
     }
 
     [Test]

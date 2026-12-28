@@ -181,6 +181,15 @@ public class AdminDataProvider : IAdminDataProvider
         throw new NotSupportedException("The file data provider does not support \"Agents may write\".");
     }
 
+    /// <summary>Not stored by the file provider: every environment has the default group.</summary>
+    public Task<Dictionary<string, string>> GetEnvironmentColorGroups(CancellationToken cancellationToken) =>
+        Task.FromResult(new Dictionary<string, string>());
+
+    public Task<bool> SetEnvironmentColorGroup(string id, string value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken)
+    {
+        throw new NotSupportedException("The file data provider does not support environment color groups.");
+    }
+
 
     public async Task UpsertApplication(Application application, CancellationToken cancellationToken)
     {
