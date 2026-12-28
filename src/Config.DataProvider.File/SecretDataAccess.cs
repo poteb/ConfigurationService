@@ -32,9 +32,12 @@ public class SecretDataAccess : ISecretDataAccess
         return new Secret { Id = string.Empty };
     }
 
-    public async Task<List<string>> GetSecretNames(CancellationToken cancellationToken)
+    public async Task<List<string>> GetSecretNames(CancellationToken cancellationToken) =>
+        (await GetSecretIdsAndNames(cancellationToken)).Select(s => s.Name).ToList();
+
+    public async Task<List<SecretName>> GetSecretIdsAndNames(CancellationToken cancellationToken)
     {
-        var names = new List<string>();
+        var secrets = new List<SecretName>();
         foreach (var file in _fileHandler.GetSecretFiles())
         {
             try
@@ -42,7 +45,7 @@ public class SecretDataAccess : ISecretDataAccess
                 // Only the header is read; the (encrypted) values are never decrypted.
                 var header = JsonConvert.DeserializeObject<SecretHeader>(await System.IO.File.ReadAllTextAsync(file, cancellationToken));
                 if (header == null || header.Deleted || string.IsNullOrEmpty(header.Name)) continue;
-                names.Add(header.Name);
+                secrets.Add(new SecretName(header.Id, header.Name));
             }
             catch (JsonException)
             {
@@ -50,6 +53,6 @@ public class SecretDataAccess : ISecretDataAccess
             }
         }
 
-        return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        return secrets.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 }
