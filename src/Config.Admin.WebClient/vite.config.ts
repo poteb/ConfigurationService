@@ -28,7 +28,6 @@ export default defineConfig({
 		exclude: [
 			'bits-ui',
 			'svelte-sonner',
-			'mode-watcher',
 			'@lucide/svelte',
 			'codemirror',
 			'@codemirror/state',
