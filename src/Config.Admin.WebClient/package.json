@@ -54,6 +54,9 @@
 	"overrides": {
 		"openapi-typescript": {
 			"typescript": "$typescript"
+		},
+		"runed": {
+			"@sveltejs/kit": "$@sveltejs/kit"
 		}
 	}
 }
