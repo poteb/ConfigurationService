@@ -86,6 +86,7 @@ Progress:
 - Shared step 6 finished, 2026-12-28: Paw ordered the groups, the main session set them on Test02 (Development: Autotest, Build, Development; Test: Test01-03; Staging: Staging; Production: the four SortingFacility environments). They stay after a reload. The colors of the environments and of the section band pass on `ApiUrls` and `ExchangeTypes` in dark and light mode, and the header actions, counts and usages pass in light mode too. The proof passes in test.
 - Not seen on test: a section with the red band, because no configuration on test uses a Production environment. The e2e tests cover it.
 - Found in step 6, not caused by this work (also on `main`): with the theme Light on a computer in dark mode, the scroll bars are dark. `mode-watcher` (used by the toast component) sets `color-scheme` from the computer, not from the theme of the app.
+- Shared step 7 (human test on Test02), 2026-12-28, Paw: "Test passed".
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -93,4 +94,4 @@ Workflow feedback:
 
 ## Questions
 
-- Shared step 7 (human test): Paw tests the new page on https://swiist04:44323. After that, shared step 8: the prod order, when to merge, and who merges.
+- Shared step 8 (prod order): does Paw order Admin Api 0.1.0.115 and Admin Client 0.1.0.120 to prod, and is the merge before the deploy or after the human verification? Paw runs script 25 on the prod database before the deploy.
