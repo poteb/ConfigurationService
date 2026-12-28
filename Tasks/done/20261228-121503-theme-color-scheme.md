@@ -1,7 +1,7 @@
 # Theme Color Scheme
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Trivial
@@ -29,6 +29,6 @@ Approved by Paw, 2026-12-28:
 - Prod order (shared step 8), 2026-12-28. Paw: "Prod, then merge", as the answer to "In which order do I deploy client 0.1.0.123 to prod and merge PR #235?". The agent deploys, and merges after Paw's verification.
 - Prod deploy (shared step 10): client release 0.1.0.123 to Production (swiisp02), task ServerTasks-486104: Success. The client before this was 0.1.0.120 (the rollback version).
 - AI verification (shared step 11), read-only, 2026-12-28: pass. The client and `/api/auth/provider` of the Admin API answer 200, and `config.json` points to the prod Admin API. The three tests of `e2e/theme.spec.ts` pass against the deployed prod client with a simulated API: no calls to the real Admin API and no page errors. Not checked: the error rate (no log of client errors was read) and the page with a real login.
+- Human verification (shared step 12), 2026-12-28. Paw: "Correct, merge it", as the answer to "Does prod look correct, so that I merge PR #235?". The agent merges. The docket is closed here, before the merge.
 
 ## Questions
-- Shared step 12 (human verification), branch `DARK-64-theme-color-scheme`: does Paw approve the result in prod, so that the agent merges PR #235?
