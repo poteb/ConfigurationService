@@ -83,6 +83,9 @@ Progress:
 - Shared step 5, 2026-12-28: Paw ran script 25 on the test database. Admin Api 0.1.0.115 and then Admin Client 0.1.0.120 deployed to Test02, both successful.
 - Shared step 6 (AI test, Test02, dark mode), 2026-12-28: header actions, counts with the list, and usages without a click pass on the real configuration `ApiUrls` (nothing saved). On a temporary configuration: a deleted section stays away after save and reload, and a section keeps its own encryption flag after a save. The temporary configuration is soft-deleted.
 - Shared step 6, open: the environment colors (every group is None until Paw sets the groups) and light mode.
+- Shared step 6 finished, 2026-12-28: Paw ordered the groups, the main session set them on Test02 (Development: Autotest, Build, Development; Test: Test01-03; Staging: Staging; Production: the four SortingFacility environments). They stay after a reload. The colors of the environments and of the section band pass on `ApiUrls` and `ExchangeTypes` in dark and light mode, and the header actions, counts and usages pass in light mode too. The proof passes in test.
+- Not seen on test: a section with the red band, because no configuration on test uses a Production environment. The e2e tests cover it.
+- Found in step 6, not caused by this work (also on `main`): with the theme Light on a computer in dark mode, the scroll bars are dark. `mode-watcher` (used by the toast component) sets `color-scheme` from the computer, not from the theme of the app.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -90,4 +93,4 @@ Workflow feedback:
 
 ## Questions
 
-- Shared step 6 (AI test): Paw sets the color groups on the Environments page of the test site. Then the main session checks the colors in light and dark mode.
+- Shared step 7 (human test): Paw tests the new page on https://swiist04:44323. After that, shared step 8: the prod order, when to merge, and who merges.
