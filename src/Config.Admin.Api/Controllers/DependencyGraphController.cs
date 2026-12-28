@@ -42,8 +42,8 @@ public class DependencyGraphController : ControllerBase
 
             var response = await _dependencyGraphService.GetDependencyGraphAsync(cancellationToken);
             // The data provider skips a header that it cannot read, also after a cancel: that graph can be incomplete.
-            cancellationToken.ThrowIfCancellationRequested();
-            slot.Response = response;
+            if (!cancellationToken.IsCancellationRequested)
+                slot.Response = response;
             return Ok(response);
         }
         catch (Exception ex)

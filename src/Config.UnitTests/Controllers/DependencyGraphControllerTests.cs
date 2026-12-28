@@ -134,7 +134,7 @@ public class DependencyGraphControllerTests
         Assert.That(await Graph(nextRead), Is.SameAs(graph));
     }
 
-    /// <summary>Starts a request, with its own controller and service as in the API. It runs until the build waits.</summary>
+    /// <summary>Starts a request, with its own controller and service as in the API. It runs until the build waits. The time limit stops a test that would wait forever.</summary>
     private Task<ActionResult<DependencyGraphResponse>> Read(CancellationToken cancellationToken = default)
     {
         var service = Substitute.For<IDependencyGraphService>();
@@ -144,7 +144,8 @@ public class DependencyGraphControllerTests
             _builds.Add(build);
             return build.Task;
         });
-        return new DependencyGraphController(Substitute.For<ILogger<DependencyGraphController>>(), service, _memoryCache).Get(cancellationToken);
+        return new DependencyGraphController(Substitute.For<ILogger<DependencyGraphController>>(), service, _memoryCache)
+            .Get(cancellationToken).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
     }
 
     private DependencyGraphResponse Complete(int build)
@@ -154,9 +155,8 @@ public class DependencyGraphControllerTests
         return graph;
     }
 
-    /// <summary>The graph of a read that must be complete by now. The time limit stops a test that would wait forever.</summary>
     private static async Task<DependencyGraphResponse> Graph(Task<ActionResult<DependencyGraphResponse>> read) =>
-        (DependencyGraphResponse)((OkObjectResult)(await read.WaitAsync(TimeSpan.FromSeconds(10))).Result!).Value!;
+        (DependencyGraphResponse)((OkObjectResult)(await read).Result!).Value!;
 
     /// <summary>A read that must come from the cache: it starts no build.</summary>
     private async Task<DependencyGraphResponse> CachedGraph()

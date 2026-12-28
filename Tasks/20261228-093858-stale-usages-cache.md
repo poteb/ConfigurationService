@@ -31,9 +31,10 @@ Approved by Paw, 2026-12-28: Automated tests, run locally: the test that reprodu
   |---|---|---|
   | should-fix: a cancelled request can cache an incomplete graph, because the data provider skips each header that fails, also after a cancel. The old code did this too | Opus | Fixed: the graph of a cancelled request is not cached. The new test failed before this fix |
   | nitpick: no test has a save while two builds share a slot | Opus | Fixed: a new test |
-  | blocker: two first reads find no slot at the same moment, A succeeds, B fails, and the slot of B stays empty | Astra | Rejected: the approved plan names this case ("one slot stays"). It needs two reads between two adjacent statements and a failed build, and it costs one extra build, never old data. A static lock for that is not worth it. The plan now says it clearly |
+  | blocker: two first reads find no slot at the same moment, A succeeds, B fails, and the slot of B stays empty | Astra | Rejected, as a deliberate relaxation of criterion 4: it needs two first reads at the same moment and a failed build, and it costs extra builds, never old data. A static lock for that is not worth it. The plan now says this. Paw can decide otherwise at the PR review |
   | should-fix: a test waits forever on an unexpected cache miss | Astra | Fixed: the tests check that a cached read starts no build, and each wait has a time limit |
 
+- Review of the fix diff (1367819..d2f6865) by Astra, one round: 0 blockers, 1 should-fix, 2 nitpicks, all accepted. (1) A cancelled request keeps its earlier response; only the store is left out. (2) The text about the rejected blocker is corrected. (3) Every wait in the tests has a time limit.
 - After the fixes: 7 new tests, full run 910 passed, 0 failed.
 - Found, not part of this docket: `GetAllConfigurationHeaders` hides every error of a header (for example a timeout), so a graph can miss that header with no log line.
 
