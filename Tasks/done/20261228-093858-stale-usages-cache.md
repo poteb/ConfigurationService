@@ -1,7 +1,7 @@
 # Stale Usages Cache
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -38,10 +38,10 @@ Approved by Paw, 2026-12-28: Automated tests, run locally: the test that reprodu
 - After the fixes: 7 new tests, full run 910 passed, 0 failed.
 - Found, not part of this docket: `GetAllConfigurationHeaders` hides every error of a header (for example a timeout), so a graph can miss that header with no log line.
 - TeamCity gate: Build Admin Api #117 (id 110778) green on b351f36, the last commit with code. The client build is not needed (only .NET code changes).
+- Human PR review (shared step 4) and merge order, 2026-12-28. Question: "What do I do with PR 236 and PR 237?" Paw: "Approve both. I merge 236, update 237 with it, and deploy 237 to test. No prod, no merge of 237". This includes the relaxation of criterion 4. The main session read the code diff before the question: no findings.
+- Deploy: no deploy of its own. The change goes to test and to prod with DARK-62 (PR #237), which changes the same Admin API. `main` has not moved since build #117.
 
 Workflow feedback:
 - Proof gate: the approved proof named TeamCity for .NET unit tests that TeamCity does not run. The rule to check the CI system first exists (*Proof gate*, item 1), but the check did not find this before the approval. Proposed change: before the proof question, the main conversation reads the CI section of the repo's agent file.
 
 ## Questions
-Step: shared step 4, human review of the PR. Branch: `DARK-63-stale-usages-cache`. PR: https://github.com/poteb/ConfigurationService/pull/236.
-1. Do you approve PR #236? This includes the small relaxation of criterion 4 in the review table above: two first reads at the same moment, of which one fails, cost extra builds.
