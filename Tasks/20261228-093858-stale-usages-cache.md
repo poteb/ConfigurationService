@@ -1,7 +1,7 @@
 # Stale Usages Cache
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -11,7 +11,7 @@ Jira DARK-63 (https://fragt.atlassian.net/browse/DARK-63)
 A build of the dependency graph that is in progress during a save can put the old graph in the cache after the save cleared it. The usages are then out of date until the next save, at most one day. A graph that was built from data older than the last save must never stay in the cache.
 
 ## Proof
-Approved by Paw, 2026-12-28: automated tests (local and TeamCity). One test reproduces the fault: a graph build is in progress, a save clears the cache, the build ends, and the next read must give a new graph. It fails before the fix and passes after it. No check on the test site is needed for this docket.
+Approved by Paw, 2026-12-28: Automated tests, run locally: the test that reproduces the fault fails before the fix and passes after it, and the full unit test run is green. TeamCity shows only a green build of the Admin Api. No check on the test site is needed. The fault: a graph build is in progress, a save clears the cache, the build ends, and the next read must give a new graph.
 
 ## Notes
 - DARK-60 (PR #234) is merged. It clears the cache on a delete and loads usages automatically, which makes this bug more likely.
@@ -20,11 +20,12 @@ Approved by Paw, 2026-12-28: automated tests (local and TeamCity). One test repr
 - Plan: `docs/plans/2026-12-28-stale-usages-cache-plan.md`. Branch: `DARK-63-stale-usages-cache` from 81c0f55. Baseline there: 903 unit tests passed.
 - AI plan review (Opus, on e9d4dde): 0 blockers, 2 should-fix, 2 nitpicks, all accepted. The table is in the plan.
 - `## Proof` names TeamCity, but no TeamCity configuration runs the .NET unit tests (`CLAUDE.md:118`). Question below.
+- Human plan review, 2026-12-28. Question: "Which plans do you approve, with their corrected proof texts?" Paw: "DARK-62 and DARK-63. Both agents implement. The .NET tests run locally only". The proof has the corrected text.
+- Merged `origin/main` e9cdf41 (PR #235, web client only) before the implementation.
+- Proof, local, before the fix (5 new tests on the old controller): 2 failed, 3 passed. `Get_SaveDuringABuild_TheNextReadGivesANewGraph` failed because the next read took the old graph from the cache. `Get_AnOldBuildEndsAfterANewerOne_TheNewerGraphStays` failed too: the old graph replaced the newer one.
+- Proof, local, after the fix: all 5 new tests passed. Full unit test run: 908 passed, 0 failed. `dotnet build src/Config.sln`: 0 errors.
 
 Workflow feedback:
 - Proof gate: the approved proof named TeamCity for .NET unit tests that TeamCity does not run. The rule to check the CI system first exists (*Proof gate*, item 1), but the check did not find this before the approval. Proposed change: before the proof question, the main conversation reads the CI section of the repo's agent file.
 
 ## Questions
-Step: human plan review. Branch: `DARK-63-stale-usages-cache`. Document: `docs/plans/2026-12-28-stale-usages-cache-plan.md`.
-1. Do you approve the plan?
-2. The TeamCity part of the approved proof cannot run, because no TeamCity configuration runs the .NET unit tests. Do you approve this new text? "Automated tests, run locally: the test that reproduces the fault fails before the fix and passes after it, and the full unit test run is green. TeamCity shows only a green build of the Admin Api. No check on the test site is needed."

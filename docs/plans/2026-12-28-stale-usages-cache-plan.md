@@ -3,6 +3,7 @@
 Date: 2026-12-28
 Jira: DARK-63 (Minor, light mode). Branch: `DARK-63-stale-usages-cache` (from `origin/main`, 81c0f55).
 Docket: `Tasks/20261228-093858-stale-usages-cache.md`.
+Approved by Paw, 2026-12-28, with the corrected proof text.
 
 ## Short spec
 
@@ -96,13 +97,9 @@ during the commit). The clear does not run then, as today.
 4. After a failed build, the next read builds again. When two builds overlap and only one fails, the next
    read comes from the cache.
 5. All unit tests pass. The API response and the web client do not change.
-6. **Proof** (approved by Paw, 2026-12-28): automated tests (local and TeamCity). The test of
-   criterion 1 fails before the fix and passes after it. No check on the test site is needed.
-   **Open question for the human plan review**: no TeamCity configuration runs the .NET unit tests
-   (`CLAUDE.md:118`), so the TeamCity part of this proof cannot run. Proposed new text: "Automated tests,
-   run locally: the test that reproduces the fault fails before the fix and passes after it, and the full
-   unit test run is green. TeamCity shows only a green build of the Admin Api. No check on the test site
-   is needed."
+6. **Proof** (approved by Paw, 2026-12-28): automated tests, run locally: the test that reproduces the
+   fault (criterion 1) fails before the fix and passes after it, and the full unit test run is green.
+   TeamCity shows only a green build of the Admin Api. No check on the test site is needed.
 
 ## Tasks
 
@@ -141,6 +138,6 @@ no data change.
 | Finding | Result |
 |---|---|
 | should-fix: each miss replaced the slot of a build in progress, so a good graph could get lost, and overlapping reads could each do a full build | Changed: a read uses the empty slot that is there. One more test |
-| should-fix: the TeamCity part of the approved proof cannot run | A question to Paw, with a proposed text. The proof is not changed |
+| should-fix: the TeamCity part of the approved proof cannot run | Paw approved the corrected text |
 | nitpick: "the last one that started stays" is not always true | Changed: the case table |
 | nitpick: `AddMemoryCache` is on line 28 | Changed |

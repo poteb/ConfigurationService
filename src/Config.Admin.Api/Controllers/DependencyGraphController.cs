@@ -28,14 +28,20 @@ public class DependencyGraphController : ControllerBase
     {
         try
         {
-            var fromCache = _memoryCache.Get<DependencyGraphResponse>(DependencyGraphService.CacheName);
-            if (fromCache != null)
-                return Ok(fromCache);
-            
+            var slot = _memoryCache.Get<CachedGraph>(DependencyGraphService.CacheName);
+            if (slot?.Response is { } cached)
+                return Ok(cached);
+
+            // The slot is in the cache before the build reads data, and the build never writes to the cache after that. So a
+            // save that clears the cache during the build removes the slot, and the old graph cannot come back (DARK-63).
+            if (slot == null)
+            {
+                slot = new CachedGraph();
+                _memoryCache.Set(DependencyGraphService.CacheName, slot, TimeSpan.FromDays(1));
+            }
+
             var response = await _dependencyGraphService.GetDependencyGraphAsync(cancellationToken);
-            _memoryCache.Set(DependencyGraphService.CacheName, response, TimeSpan.FromDays(1));
-            // var options = new JsonSerializerOptions { ReferenceHandler = ReferenceHandler.IgnoreCycles };
-            // var jsonResponse = JsonSerializer.Serialize(response, options);
+            slot.Response = response;
             return Ok(response);
         }
         catch (Exception ex)
@@ -43,5 +49,11 @@ public class DependencyGraphController : ControllerBase
             _logger.LogError(ex, "Error getting dependency graph");
             return Problem(ex.Message);
         }
+    }
+
+    /// <summary>The place of a graph in the cache. It is empty until a build ends; builds that overlap share it.</summary>
+    private sealed class CachedGraph
+    {
+        public volatile DependencyGraphResponse? Response;
     }
 }
