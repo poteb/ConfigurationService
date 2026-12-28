@@ -23,6 +23,7 @@ Approved by Paw, 2026-12-28:
 - AI PR review by Opus (replaces Fable), 2026-12-28, input SHA `8c601a3`: no blocker, no should-fix, 1 nitpick (the base is out of date, because PR 234 was merged after the branch started). Accepted: `origin/main` merged in `cc9feb0`, with no conflicts.
 - Local proof again on `cc9feb0`: pass. `npm test` (153 passed), `npm run check` (0 errors), `npm run build`; full e2e in two shards, each with its own checkout, port and one worker: 111 passed, 0 flaky.
 - TeamCity proof, commit `cc9feb0`: pass. `ConfigurationService_BuildAdminClientSveltePote` build #123 (id 110758) is green. The PR changes no .NET code, so the Admin Api build is not a gate.
+- Human review of the PR (shared step 4), 2026-12-28. Paw: "I approve it". The answer gives no deploy order and no merge order.
 
 ## Questions
-- Shared step 4 (human review), branch `DARK-64-theme-color-scheme`: does Paw approve PR #235?
+- Shared step 5, branch `DARK-64-theme-color-scheme`: deploy the PR branch to test first, or merge with no deploy?
