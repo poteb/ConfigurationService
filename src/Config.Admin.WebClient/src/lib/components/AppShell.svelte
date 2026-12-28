@@ -11,7 +11,7 @@
 	import UserMenu from './UserMenu.svelte';
 	import ErrorBanner from './ErrorBanner.svelte';
 	import { clearPageError } from '#lib/stores/pageError.svelte.js';
-	import { initTheme } from '#lib/theme.js';
+	import { initTheme } from '#lib/theme.svelte.js';
 
 	let { children }: { children: Snippet } = $props();
 	let mobileNavOpen = $state(false);
