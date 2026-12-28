@@ -87,6 +87,9 @@ Progress:
 - Not seen on test: a section with the red band, because no configuration on test uses a Production environment. The e2e tests cover it.
 - Found in step 6, not caused by this work (also on `main`): with the theme Light on a computer in dark mode, the scroll bars are dark. `mode-watcher` (used by the toast component) sets `color-scheme` from the computer, not from the theme of the app.
 - Shared step 7 (human test on Test02), 2026-12-28, Paw: "Test passed".
+- Shared step 8 (prod order), 2026-12-28, Paw: "Deploy, then merge. Script 25 is run on prod. I deploy 115 and 120, and merge after your prod check". The main session merges.
+- Shared step 10, 2026-12-28: Admin Api 0.1.0.115 and Admin Client 0.1.0.120 deployed to Production, both successful. The versions before: 0.1.0.105 and 0.1.0.101.
+- Shared step 11, in part: the Admin API starts, asks for a sign-in, and has no errors in its log. The client is the same as on test. The pages are not checked yet, because prod needs the sign-in of Paw.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -94,4 +97,4 @@ Workflow feedback:
 
 ## Questions
 
-- Shared step 8 (prod order): does Paw order Admin Api 0.1.0.115 and Admin Client 0.1.0.120 to prod, and is the merge before the deploy or after the human verification? Paw runs script 25 on the prod database before the deploy.
+- Shared step 11: Paw signs in to https://swiisp02:44323, then the main session checks the pages (read only). Then step 12: does Paw approve prod? The approval allows the merge.
