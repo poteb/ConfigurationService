@@ -77,6 +77,7 @@ Progress:
 - After all fixes: 903 unit tests, 152 vitest tests and 107 e2e tests passed. One earlier full e2e run had 1 failure (`smoke.spec.ts`, unsaved-changes guard): the dev server did not deliver a module. The test then passed 10 of 10 times, and the next full run was green.
 - For shared step 6, also test in the test environment: delete a section, save, reload. The section must stay away. The e2e mock cannot prove this.
 - Sections that a user "deleted" before this fix are still active in the database. They show as normal sections.
+- Human PR review, 2026-12-28, Paw: "Fix Duplicate first. I fix the copy of deleted sections in this PR, then you review it". Done by the main session: a duplicate of a header leaves out the sections that are marked as deleted. The bug was also on `main`. The unit test failed before the fix. After it: 153 vitest and 108 e2e tests passed, type check 0 errors. No server code changed. The PR waits for the review again.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.

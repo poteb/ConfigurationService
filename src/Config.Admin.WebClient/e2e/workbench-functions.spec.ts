@@ -350,6 +350,17 @@ test('duplicate and delete of the configuration', async ({ page }) => {
 	await expect(page.getByRole('cell', { name: 'AppSettings' })).toBeVisible();
 });
 
+test('a duplicate leaves out a section that is marked as deleted', async ({ page }) => {
+	await open(page);
+	await cards(page).nth(1).click();
+	await button(page, 'Delete section').click();
+	await button(page, 'Duplicate').click();
+	await page.getByRole('dialog').getByRole('button', { name: /Duplicate|OK|Save/ }).click();
+	await expect.poll(() => fixtures.savedConfigurations.length).toBe(1);
+	expect(saved().configurations).toHaveLength(4);
+	expect(saved().configurations.some((c) => c.environments.includes('Test02'))).toBe(false);
+});
+
 test('a secret has a value field and no JSON, tests, history or usages', async ({ page }) => {
 	await open(page, '/EditSecret/secret-broker');
 	await expect(page.getByRole('tab')).toHaveCount(0);

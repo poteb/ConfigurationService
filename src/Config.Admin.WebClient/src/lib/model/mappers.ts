@@ -180,12 +180,14 @@ export function copySection(section: Section, generateNewId = false): Section {
 	};
 }
 
-/** Copy of a whole header for the Duplicate action: new ids throughout. */
+/** Copy of a whole header for the Duplicate action: new ids throughout, without the deleted sections. */
 export function copyHeader(header: Header, generateNewId = false): Header {
 	const id = generateNewId ? newId() : header.id;
 	return {
 		...structuredClone(header),
 		id,
-		sections: header.sections.map((s) => ({ ...copySection(s, generateNewId), headerId: id }))
+		sections: header.sections
+			.filter((s) => !s.deleted)
+			.map((s, index) => ({ ...copySection(s, generateNewId), headerId: id, index }))
 	};
 }

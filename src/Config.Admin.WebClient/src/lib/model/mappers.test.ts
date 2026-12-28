@@ -101,6 +101,18 @@ describe('copy semantics (port of ConfigurationMapper.Copy test)', () => {
 		expect(copy.sections[0].headerId).toBe(copy.id);
 	});
 
+	it('leaves the deleted sections out of a header copy', () => {
+		const header = newHeader();
+		header.sections = [0, 1, 2].map((i) => newSection(header.id, i));
+		header.sections.forEach((s, i) => (s.json = `{"n":${i}}`));
+		header.sections[1].deleted = true;
+		const copy = copyHeader(header, true);
+		expect(copy.sections.map((s) => [s.json, s.index])).toEqual([
+			['{"n":0}', 0],
+			['{"n":2}', 1]
+		]);
+	});
+
 	it('resets deleted on section copy', () => {
 		const section = newSection('h', 0);
 		section.deleted = true;
