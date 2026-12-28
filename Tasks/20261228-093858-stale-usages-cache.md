@@ -1,7 +1,7 @@
 # Stale Usages Cache
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -18,5 +18,13 @@ Approved by Paw, 2026-12-28: automated tests (local and TeamCity). One test repr
 - Start point: `DependencyGraphController.cs`, and each place that clears the cache. Found by reading the code; not reproduced.
 - Reviewers, permanent decision by Paw: Opus replaces Fable, and Astra replaces Sol. Plan review: Opus. PR reviews: Opus and Astra. Reviewer check 2026-12-28: the Codex CLI is signed in with ChatGPT, newest Astra id `gpt-6.3-astra`.
 - Plan: `docs/plans/2026-12-28-stale-usages-cache-plan.md`. Branch: `DARK-63-stale-usages-cache` from 81c0f55. Baseline there: 903 unit tests passed.
+- AI plan review (Opus, on e9d4dde): 0 blockers, 2 should-fix, 2 nitpicks, all accepted. The table is in the plan.
+- `## Proof` names TeamCity, but no TeamCity configuration runs the .NET unit tests (`CLAUDE.md:118`). Question below.
+
+Workflow feedback:
+- Proof gate: the approved proof named TeamCity for .NET unit tests that TeamCity does not run. The rule to check the CI system first exists (*Proof gate*, item 1), but the check did not find this before the approval. Proposed change: before the proof question, the main conversation reads the CI section of the repo's agent file.
 
 ## Questions
+Step: human plan review. Branch: `DARK-63-stale-usages-cache`. Document: `docs/plans/2026-12-28-stale-usages-cache-plan.md`.
+1. Do you approve the plan?
+2. The TeamCity part of the approved proof cannot run, because no TeamCity configuration runs the .NET unit tests. Do you approve this new text? "Automated tests, run locally: the test that reproduces the fault fails before the fix and passes after it, and the full unit test run is green. TeamCity shows only a green build of the Admin Api. No check on the test site is needed."

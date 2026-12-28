@@ -27,27 +27,32 @@ the reads of the build and line 36 has no effect on line 36: the old graph goes 
 - Two writes to environments do not clear: "Agents may write" and the color group
   (`Controllers/EnvironmentsController.cs:94,121`). The graph contains neither value.
 - Only `DependencyGraphController` reads the cache entry. `IMemoryCache` is one instance per process
-  (`Program.cs:29`, `AddMemoryCache`).
+  (`Program.cs:28`, `AddMemoryCache`).
 - The graph is built only from the environments, applications and configurations that the build reads
-  after it starts (`Services/DependencyGraphService.cs:31-33`).
+  after it starts (`Services/DependencyGraphService.cs:30-32`).
 
 ### The solution: put the place in the cache before the build
 
 At a cache miss, the controller puts an empty holder object (a "slot") in the cache **before** the
-build reads any data. When the build ends, it writes the graph into its own slot. It does not touch
-the cache again. A clear removes the slot. A build that then ends writes into a slot that no reader
-can find.
+build reads any data, or takes the empty slot that is already there. When the build ends, it writes
+the graph into the slot that it has. It does not touch the cache again. A clear removes the slot. A
+build that then ends writes into a slot that no later reader can find.
 
 ```csharp
-if (_memoryCache.Get<CachedGraph>(DependencyGraphService.CacheName)?.Response is { } cached)
+var slot = _memoryCache.Get<CachedGraph>(DependencyGraphService.CacheName);
+if (slot?.Response is { } cached)
     return Ok(cached);
 
-// The slot goes in before the build reads data, and the build never writes to the cache again. So a save that
-// clears the cache during the build removes the slot, and the old graph cannot come back (DARK-63).
-var slot = new CachedGraph();
-_memoryCache.Set(DependencyGraphService.CacheName, slot, TimeSpan.FromDays(1));
-slot.Response = await _dependencyGraphService.GetDependencyGraphAsync(cancellationToken);
-return Ok(slot.Response);
+// The slot is in the cache before the build reads data, and the build never writes to the cache after that. So a
+// save that clears the cache during the build removes the slot, and the old graph cannot come back (DARK-63).
+if (slot == null)
+{
+    slot = new CachedGraph();
+    _memoryCache.Set(DependencyGraphService.CacheName, slot, TimeSpan.FromDays(1));
+}
+var response = await _dependencyGraphService.GetDependencyGraphAsync(cancellationToken);
+slot.Response = response;
+return Ok(response);
 ```
 
 `CachedGraph` is a private nested class with one `volatile` field, `DependencyGraphResponse? Response`.
@@ -59,8 +64,10 @@ A slot with no graph counts as a miss.
 | A clear in the short time between a check and the store | Not possible: there is no check and no store after the build |
 | The write is committed, the clear has not run yet, a build with old data ends | The old graph is visible for that short time. Then the clear removes it |
 | The write is committed, the clear has not run yet, a build starts | It reads the new data. The clear removes its slot: one extra build, no old data |
-| Two builds at the same time | Each has its own slot; the last one that started stays. A clear removes whichever is there. An older build cannot replace a newer one |
-| The build fails or the request is cancelled | The slot stays empty, so the next read builds again. This is the same as today |
+| Two builds at the same time, no save | They share one slot. The first one that ends fills it. When two first reads each make a slot at the same moment, one slot stays; both are safe, because each was made before its build read data |
+| Two builds in one slot with a commit between their reads | The clear of that write removes the slot, whichever graph is in it |
+| An old build ends after a build that started after the clear | The old build has the removed slot. It cannot replace the newer graph |
+| The build fails or the request is cancelled | The slot stays empty, so the next read builds again. Another build in the same slot can still fill it |
 
 The request that runs during a save can still return the old graph to its own caller, as today. Only
 the cache is guaranteed.
@@ -86,12 +93,16 @@ during the commit). The clear does not run then, as today.
 1. A build is in progress, a save clears the cache, the build ends: the next read gives a new graph.
 2. With no save, the second read comes from the cache (one build).
 3. A build that started before a save and ends after a newer build does not replace the newer graph.
-4. After a failed build, the next read builds again.
+4. After a failed build, the next read builds again. When two builds overlap and only one fails, the next
+   read comes from the cache.
 5. All unit tests pass. The API response and the web client do not change.
 6. **Proof** (approved by Paw, 2026-12-28): automated tests (local and TeamCity). The test of
    criterion 1 fails before the fix and passes after it. No check on the test site is needed.
-   **Open question for the plan review**: no TeamCity configuration runs the .NET unit tests
-   (`CLAUDE.md`, *TeamCity*). TeamCity can only show a green build of the Admin Api.
+   **Open question for the human plan review**: no TeamCity configuration runs the .NET unit tests
+   (`CLAUDE.md:118`), so the TeamCity part of this proof cannot run. Proposed new text: "Automated tests,
+   run locally: the test that reproduces the fault fails before the fix and passes after it, and the full
+   unit test run is green. TeamCity shows only a green build of the Admin Api. No check on the test site
+   is needed."
 
 ## Tasks
 
@@ -102,7 +113,7 @@ uses a real `MemoryCache` and a substitute `IDependencyGraphService` whose build
 says so (`TaskCompletionSource`). The save is a real `ConfigurationsController.Insert` on the same
 cache with a substitute data provider, so the test uses the real clear.
 
-One test per criterion 1 to 4. For criterion 3: build A starts, save, build B starts and ends, A ends,
+One test per criterion 1 to 3, and two for criterion 4 (one failed build; two overlapping builds). For criterion 3: build A starts, save, build B starts and ends, A ends,
 the next read gives B with no third build.
 
 Done: the test of criterion 1 fails on the present controller because the read gives the old graph.
@@ -122,3 +133,14 @@ commit on the branch is green.
 Review the diff, write the proof result to the docket, open the PR. PR gate: the TeamCity build "Build
 Admin Api (pote)" (only .NET code changes). Rollback: deploy the previous Admin Api release; there is
 no data change.
+
+## AI plan review (Opus, 2026-12-28, on e9d4dde)
+
+0 blockers, 2 should-fix, 2 nitpicks. All accepted, none rejected.
+
+| Finding | Result |
+|---|---|
+| should-fix: each miss replaced the slot of a build in progress, so a good graph could get lost, and overlapping reads could each do a full build | Changed: a read uses the empty slot that is there. One more test |
+| should-fix: the TeamCity part of the approved proof cannot run | A question to Paw, with a proposed text. The proof is not changed |
+| nitpick: "the last one that started stays" is not always true | Changed: the case table |
+| nitpick: `AddMemoryCache` is on line 28 | Changed |
