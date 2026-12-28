@@ -1,7 +1,7 @@
 # Edit Configuration Workbench
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -40,5 +40,26 @@ Reviewer check, 2026-12-28: Astra is ready in the Codex CLI (signed in with Chat
 
 Progress:
 - 2026-12-28: plan written, `docs/plans/2026-12-28-edit-configuration-workbench-plan.md`.
+- 2026-12-28: AI plan review by Opus: 0 blockers, 7 should-fix, 7 nitpicks. 13 accepted, 1 rejected. The table is at the end of the plan.
 
 ## Questions
+
+Step: human review of the plan (`df-feature` Light mode, step 5). Branch: `DARK-60-edit-configuration-workbench`.
+Document: `docs/plans/2026-12-28-edit-configuration-workbench-plan.md`. The proof is approved already.
+
+Q0. Do you approve the plan, with the recommendations below?
+
+Decisions:
+1. "Used by" on EditSecret: the dependency graph does not know secrets, so the panel would always say "No usages", also for a secret in use. Recommendation: leave the panel out on EditSecret, and make a follow-up docket for the graph. This is an exception to the task text and to the proof (check 3 then runs only on EditConfiguration).
+2. Encryption bug that exists today: opening and saving a configuration removes the encryption of a section that has only its own flag on. Recommendation: fix it in this work (client only, small).
+3. The red group in the design is "Facilities"; the plan has "Production". Recommendation: facility environments get the group Production.
+4. Two small server changes near the work: a deleted configuration is removed from the usage cache (recommendation: include it); a race that can keep old usages for up to one day (recommendation: a follow-up docket).
+
+Defaults to confirm (recommendation: accept all):
+- Groups: None, Development, Test, Staging, Production. Existing environments start as None.
+- A section with more than one group: a chip color per group; the band has the group nearest to production.
+- Every signed-in user may set the color group, as for a rename.
+- The app keeps its fonts. The highlight of changed JSON lines in the mockup is not part of the work.
+- "Load usages" stays on the Applications and Environments pages.
+- The version table opens in the center column. "Expand all" is removed.
+- "Discard changes" asks for a confirmation.

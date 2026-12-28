@@ -38,7 +38,7 @@ per row at page load is too much).
 | Function (today in `HeaderEditorPage.svelte` unless named) | New place and rule |
 |---|---|
 | Name error | At the Name field. Also in the top bar as the reason that Save is off, because Name can be off screen. |
-| Invalid JSON blocks Save | Top bar: "Invalid JSON in section 2". The section card shows "Invalid JSON". The editor keeps its own message. |
+| Invalid JSON blocks Save | Top bar: "Invalid JSON in section 2". The section card shows "Invalid JSON", or "Empty JSON" (the API refuses it and names only an id). The editor keeps its own message. |
 | Save error | In the sticky top bar, under the buttons, `role="alert"`, line breaks kept, max height with scroll. |
 | Unsaved state | "Unsaved change in section 2" / "Unsaved changes in sections 2, 4" / "Unsaved changes" (header fields, order). |
 | Discard changes (new) | Only when dirty. A confirm dialog, then the header goes back to the last loaded or saved state. |
@@ -50,10 +50,14 @@ per row at page load is too much).
 | Test all | Button "Test all sections" under the list. Runs from a page store, so no panel must be open. See Task 4. |
 | Expand all | Removed: one section is open at a time. The list shows the state of every section. |
 | Section tests and progress | Tab "Tests": button "Run section tests", progress bar, results. The card shows "Running 3 of 12". |
-| Section history | Tab "History". Loads when the tab is opened the first time; "Reload" stays. No tab on the New page. |
+| Section history | Tab "History". Loads when the tab is opened the first time; "Reload" stays. An error shows in the tab with "Try again". No tab on the New page. |
 | Version history and revert | Details column: "Version 14", saved time, button "Version history". The table opens in the center column in place of the section editor (hidden, not removed), with "Close version history". The revert dialog is unchanged. |
-| Reload lock after a revert | `inert` on the top bar actions, the list, the center section editor and the header fields. The history panel is outside the lock, as today. |
-| Forced encryption | Same rules: header checkbox off when `encryptAllJson`; section checkbox "Encrypt this section" off when the header is encrypted. |
+| Header "Created" time | Details column, in both page types. Configurations: under the version. |
+| Version history Reload, Newer, Older | At the table, as today. |
+| "Reloading the reverted version…" (`revert-reloading`, `aria-busy`) | In the top bar. |
+| Duplicate and Delete errors | In the top bar, at the place of the save error: `ErrorBanner` can be scrolled off the screen. |
+| Lock after a revert, and during a save (new) | `inert` on the top bar actions, the list, the center section editor and the header fields. The history panel is outside the lock, as today. |
+| Forced encryption | Header checkbox locked when `encryptAllJson`; section checkbox "Encrypt this section" locked when the header is encrypted. One bug fix, see Task 3.7. |
 | New configuration page | Same layout. No Duplicate, Delete, Used by, Version or History. Name gets the focus on load. Top bar: "Enter a name to save". |
 | Unsaved-changes guard | Unchanged (`beforeNavigate`, `beforeunload`, confirm dialog). |
 | `$ref` links and autocomplete | Unchanged; the callbacks pass to the JSON editor of the selected section. |
@@ -61,7 +65,7 @@ per row at page load is too much).
 
 ### Acceptance criteria
 
-1. Save, Duplicate, Delete and Discard are in the top bar and nowhere else; each section action has "section" in its label.
+1. Save, Duplicate, Delete and Discard are in the top bar and nowhere else; each action in the section list and the section band has "section" in its label.
 2. Counts for unhandled applications and environments; the link opens the full list; the filter narrows it.
 3. Usages show with no click; the page is usable before they arrive; a failure shows a message and "Try again".
 4. Chips and band have the color of the group; a section with two groups has a chip color per group, and the band has the group nearest to production.
@@ -103,6 +107,7 @@ SQLite test schema: `InMemorySqlConnectionFactory.cs:54`.
    `Task<bool> SetEnvironmentColorGroup(id, value, audit, ct)` (same contract as `SetAgentsMayWrite`).
    File: an empty dictionary; the setter throws `NotSupportedException`.
 4. `Model.Environment.ColorGroup` (string, default `None`). `GetAll` fills it; an id with no entry gets `None`.
+   When the group read fails (for example no column), `GetAll` logs the error and returns all groups as `None`: a color must not stop the page.
    `EnvironmentMapper.ToDb` ignores it.
 5. `PUT Environments/{id}/color-group`, body `{ "value": "Test" }`: 400 for an unknown value, 404 for an unknown id, 500 with a
    fixed text, audit action `ColorGroupChanged` with the value.
@@ -112,7 +117,7 @@ SQLite test schema: `InMemorySqlConnectionFactory.cs:54`.
    `CONTEXT.md`: new term **Color group**, and **Usage**: "Loads after the page is shown on the editor; on demand on the Applications and Environments pages."
 
 Tests first: default and round trip; rename keeps the group; set, unknown id, audit failure rolls back; 400 / 404 / 200 with audit;
-insert ignores the group; `GetAll` returns it; File provider; delete clears the cache; `list_environments` has no new field.
+insert ignores the group; `GetAll` returns it, and `None` when the read fails; File provider; delete clears the cache; `list_environments` has no new field.
 **Done:** `dotnet build` and all unit tests green.
 
 ## Task 2. Color groups in the client, Environments page
@@ -151,19 +156,27 @@ Tests: unit tests for the three functions; e2e: set a group, error, unsaved row,
 copies the sent value to the sections (`:224`, secrets `:583`). So today "Created" shows the save time until a reload.
 `undoSection` puts back the old `index` too (`:222`).
 
-1. `save()` builds the payload from a snapshot: `createdUtc` = now, deleted sections out, indexes new. The live header changes only
-   after a success. "Created" stays correct, and the center does not jump during a save. The sent payload is the same as today.
+1. `save()` builds the payload from a snapshot: `createdUtc` = now, deleted sections out, indexes new. During the request a `saving` state
+   locks the form and the top bar (the lock of Task 5), so no edit is lost and no second save starts. The live header changes only
+   after a success, and the lock ends after the reload, when there is one. "Created" stays correct, and the center does not jump during a save. The sent payload is the same as today.
 2. `selectedId`: `selected` = the section with that id, else the first. It survives a save, a reload and a reorder. After a save
    that removes the selected section: the next one, else the previous one. No sections: an empty state with "Add section".
-3. `discard()`: the header becomes a clone of `tracker.baseline`; the save error is cleared.
+   The first save of a new header goes to another route, which makes a new page: the first section is selected and the test results are gone.
+3. `discard()`: the header becomes `cloneHeader($state.snapshot(tracker.baseline))` (a clone of the proxy itself throws); no baseline = no
+   action. The save error is cleared.
 4. `web/src/lib/model/sectionChanges.ts`: `isSectionChanged(section, original)` (ignores `index`; no original = changed) and
    `unsavedText(...)`. `undoSection` keeps the current `index`.
 5. `web/src/lib/model/coverage.ts`: the `unhandled` rule as a function (active sections only, `:76`), plus the name filter.
    When applications or environments fail to load, it says "Not available", not "0".
 6. A failed first load shows only the page error, not an empty form.
+7. **Encryption bug fix.** `load()` runs the cascade also when nothing is forced (`:127`), which sets the flag of every section to
+   `false` before the baseline. The next save then stores a section that had only its own flag as plain text, with no message.
+   New rule: on load, cascade only when `header.isJsonEncrypted || encryptAllJson`. After "Undo section changes", apply the
+   forced value again. The header checkbox keeps its cascade.
 
 **Contract (3 → 5):** `originalSections` is replaced after each successful load and save, before `tracker.reset`.
-Tests: unit tests for 4 and 5. **Done:** `npm test` green; the present page still works.
+Tests: unit tests for 4 and 5; e2e for a delayed save, discard, a section-only encryption flag that survives load and save, and undo under
+an encrypted header (written in Task 6). **Done:** `npm run check` and `npm test` green; the present page still works.
 
 ## Task 4. Section test store
 
@@ -173,16 +186,17 @@ mounted section, both stop working. `runSectionTests` (`testRunner.ts`) is a pla
 
 `web/src/lib/tests/sectionTests.svelte.ts`, `createSectionTests()`, one store per editor page:
 
-- `view(section)` → `not-run | stale | running (done, total) | passed (count) | failed (failed, count) | empty`, and the results.
+- `view(section)` → `not-run | stale | queued | running (done, total) | passed (count) | failed (failed, count) | empty`, and the results.
 - `run(section)` takes a snapshot and an input key (JSON, application ids, environment ids). A result is valid only while the key of
   the section is the same, so each edit, undo or discard needs no clear step, and an edit during a run gives `stale`.
 - A new run of the same section aborts the old one; a late result of an old run is dropped.
-- `runAll(sections)`: every non-deleted section, at most 4 at a time (as `runAllHeaderTests`). `dispose()` aborts all.
+- `runAll(sections)`: every non-deleted section, at most 4 at a time (as `runAllHeaderTests`); the others are `queued`. The snapshot is taken when a section starts. `dispose()` aborts all.
 - `empty` when the section has no application × environment pair.
 
 **Contract (4 → 5):** the page makes the store and calls `dispose()` in `onDestroy`. `run` is called only by a click. Results are in
-the store, never in a component. The list-page states (`getTestState`, `clearTestState`) stay; the run signal is removed.
-Tests: unit tests for each state, an edit during a run, a second run, the cap, dispose. **Done:** `npm test` green.
+the store, never in a component. The list-page states (`getTestState`, `clearTestState`) stay. The run signal is removed in
+Task 5, with its last user.
+Tests: unit tests for each state, an edit during a run, a second run, the cap, dispose. **Done:** `npm run check` and `npm test` green.
 
 ## Task 5. Layout and components
 
@@ -200,8 +214,10 @@ value into the same CodeMirror state (`JsonEditor.svelte:118`).
    "+N" with the names in a tooltip), applications (2 lines), state line.
 5. **Section editor**: `{#key section.id}`. Without the key, Ctrl+Z in one section could bring back the JSON of another section.
    Band title: the group names, for example "Test" or "Test and Production"; only "Section 2 of 5" when all are None. "Change" at
-   Environments and at Applications opens the present multi-select, "Select all" included. The JSON tab is mounted for the
-   life of the section, so its undo history survives a tab change. JSON height: `max(400px, 100dvh - 24rem)`.
+   Environments and at Applications opens the present multi-select, "Select all" included;
+   the accessible names are "Change section environments" and "Change section applications". The JSON tab is mounted for the
+   life of the section, so its undo history survives a tab change. A change of section drops the JSON undo history and the loaded
+   section history (today an open accordion panel keeps them). The open tab stays the same for the next section. JSON height: `max(400px, 100dvh - 24rem)`.
 6. **Used by**: `UsagesPanel` gets `auto`. It loads in `onMount`, which is after the page is shown, and again when the saved name
    changes (references are by name). With `auto`, an error is inline with "Try again", not in the page banner. A late answer is dropped.
 7. **Version**: `web/src/lib/revert/revisions.svelte.ts` holds the revisions (moved from `HeaderHistoryPanel`). The details column
@@ -211,7 +227,8 @@ value into the same CodeMirror state (`JsonEditor.svelte:118`).
 8. **Section history**: `SectionHistoryPanel` loads when its tab opens the first time, and again after a save if it was loaded.
 9. The band and the chips always show text too: color is never the only sign.
 
-**Contract (5, lock):** `reloadAfterRevert` sets `revertReloading` before `load()` and clears it after. In that time the test ids
+**Contract (3 ↔ 5, lock):** `save` sets `saving` before the request; `reloadAfterRevert` sets `revertReloading` before `load()`. Each clears it last,
+also after an error. In that time the test ids
 `editor-actions`, `editor-sections`, `editor-section` and `editor-fields` are `inert`.
 **Done:** `npm run check`, `npm run build` green; screenshots at 1440, 1024 and 390 px in both modes compared with the design.
 
@@ -220,7 +237,8 @@ value into the same CodeMirror state (`JsonEditor.svelte:118`).
 **Background.** `playwright.config.ts` uses port 5071 with `reuseExistingServer: true`, so a run can test another worktree.
 `mocks.ts` has one application, no dependency edges and a fixed encryption setting.
 
-1. `E2E_PORT` in `playwright.config.ts` (default 5071); with it set, `reuseExistingServer` is off.
+1. `E2E_PORT` in `playwright.config.ts` (default 5071) for `baseURL`, `port` and the command (`npm run dev -- --port <port>`; `vite.config.ts` has
+   `strictPort`). With it set, `reuseExistingServer` is off.
 2. Mocks: applications, dependency edges, `colorGroup`, the PUT route and `encryptAllJson` as fixtures.
 3. `e2e/workbench.spec.ts`, the four proof checks, each in light and dark (`theme-preference`), on both editor pages. The color check
    compares the computed background with the value of the table in Task 2.
@@ -241,7 +259,7 @@ value into the same CodeMirror state (`JsonEditor.svelte:118`).
 | 4. Set the color groups | Paw, or the agent in test | On the Environments page. Until then all chips are neutral. |
 
 - **Old API, new column:** works. It names its columns in each SELECT and INSERT, and the default fills the new one.
-- **New Admin API, no column:** `GET Environments` fails, and with it the Environments page and the editor lists. So the script is first.
+- **New Admin API, no column:** works with all groups None and an error in the log; setting a group fails. So the script is first.
 - **New API, old client:** works. The extra field is ignored.
 - **New client, old API:** works, all groups None; setting a group gives an error. So the API is before the client.
 - **Config.Api:** no change in behaviour, no deploy needed for this work.
@@ -252,12 +270,30 @@ Test-environment proof: it needs a signed-in browser session. Paw signs in; the 
 ## Risks
 
 - **Grade.** The column and the field are additive, but they go past the definition of Minor. Paw accepted this on 2026-12-28.
-- **Load.** Each editor page now asks for the dependency graph. It is cached, but each save clears the cache, and the next request
-  reads all configurations (`DependencyGraphService.cs`). The page does not wait for it.
+- **Load.** Each editor page asks for the dependency graph. After a save clears the cache, the next request reads all configurations. The page does not wait.
+- **Stale graph.** A graph build that is in progress during a save can put the old graph in the cache after the save cleared it
+  (`DependencyGraphController.cs`). It stays until the next save, at most one day. This exists today and becomes more likely with
+  automatic loading. Not fixed here: it needs a change at each place that clears the cache. A follow-up docket is proposed.
 
 ## Questions for the plan review
 
-1. **Used by on EditSecret.** The dependency graph has no secrets: it matches `$ref:` only, not `$refs:`
-   (`DependencyGraphService.cs:19`), and makes no secret vertices. The panel would always say "No usages", also for a
-   secret in use. Recommendation: no "Used by" on EditSecret now, and a follow-up docket for the graph.
-2. **Defaults to confirm**: the list in the docket, `## Questions`.
+See the docket, `## Questions`. The most important one: **Used by on EditSecret.** The dependency graph has no secrets: it
+matches `$ref:` only, not `$refs:` (`DependencyGraphService.cs:19`), and makes no secret vertices. The panel would always say
+"No usages", also for a secret in use. Recommendation: no "Used by" on EditSecret now, and a follow-up docket for the graph.
+
+## AI plan review (Opus, 2026-12-28, at c96cfb1): 0 blockers, 7 should-fix, 7 nitpicks
+
+| # | Finding | Result |
+|---|---|---|
+| 1 | The load removes a section's own encryption flag | Accepted: Task 3.7 (a fix of a present bug, so Paw confirms it) |
+| 2 | Edits during a save are lost | Accepted: `saving` lock, Task 3.1 |
+| 3 | `discard()` clones a proxy, which throws | Accepted: Task 3.3 |
+| 4 | The selection does not survive the first save of a new header | Accepted as a stated rule, Task 3.2; not passed through the navigation (today the sections close there too) |
+| 5 | A stale graph can be cached during a save | Rejected for this docket: a present server race, outside the redesign. In Risks, with a follow-up docket |
+| 6 | "Created", history paging, reload status and action errors had no place | Accepted: function table |
+| 7 | Criterion 1 conflicts with "Change", "Format", "Reload" | Accepted: criterion limited to list and band; accessible names added |
+| 8, 9 | The run signal is removed too early; `E2E_PORT` must reach the vite command | Accepted: Tasks 5 and 6.1 |
+| 10, 11 | No queued state; empty JSON gives an error with only an id | Accepted: Task 4; shown on the card |
+| 12 | State lost on a section change is not stated | Accepted: Task 5.5 |
+| 13 | A missing column stops `GET Environments` | Accepted: Task 1.4, Deploy |
+| 14 | The list of defaults was in the wrong section and not complete | Accepted: docket |
