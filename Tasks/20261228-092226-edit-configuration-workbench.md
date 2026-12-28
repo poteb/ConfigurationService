@@ -1,7 +1,7 @@
 # Edit Configuration Workbench
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -59,7 +59,7 @@ Progress:
 
   | Finding | By | Result |
   |---|---|---|
-  | blocker: "Delete section" does not delete. The client left the section out, and the server keeps a section that is not in the request. The bug is also on `main`, for configurations and secrets | both | Fixed. The client sends the section with `deleted: true`; the API does not check its JSON |
+  | blocker: "Delete section" does not delete. The client left the section out, and the server keeps a section that is not in the request. The bug is also on `main`, for configurations and secrets | both | Fixed. The client sends the stored content of the section with `deleted: true` |
   | blocker: when the reload after a revert fails, the old form unlocks, and a save can undo the revert | Astra | Fixed: stays locked, with "Try again" |
   | Stored deleted sections show as "Deleted on save" | Opus | Fixed: the client leaves them out; the usages ignore them too |
   | The list of what is missing fails on equal names | both | Fixed: key is the id |
@@ -73,10 +73,15 @@ Progress:
   | `CLAUDE.md` describes the old e2e port method | Astra | Fixed |
 
 - Difference from the plan (Task 3.1, "the sent payload is the same as today"): a deleted section is now sent as deleted. The page does not reload after such a save.
-- After the fixes: 905 unit tests, 152 vitest tests and 106 e2e tests passed.
+- Review of the fix diff (12c8551..f0b36a9) by Astra, one round because of the blockers: 2 blockers, 1 should-fix, all fixed. (1) No revert is possible while the editor is locked. (2) A delete sends the stored content, not the unsaved edits, and the API again checks the JSON of each section. (3) A failed reload of the section history clears the old entries.
+- After all fixes: 903 unit tests, 152 vitest tests and 107 e2e tests passed. One earlier full e2e run had 1 failure (`smoke.spec.ts`, unsaved-changes guard): the dev server did not deliver a module. The test then passed 10 of 10 times, and the next full run was green.
+- For shared step 6, also test in the test environment: delete a section, save, reload. The section must stay away. The e2e mock cannot prove this.
+- Sections that a user "deleted" before this fix are still active in the database. They show as normal sections.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
 - The e2e mock replaced the full stored configuration on a save, and the real server does not. So the e2e suite could not find the delete bug. Proposed change to the review checks: compare a mock with the server for each write that the change uses.
 
 ## Questions
+
+- Human PR review (shared step 4): do you approve PR #234 (https://github.com/poteb/ConfigurationService/pull/234)? After the approval: you run script 25 on the test database, then the agent deploys the Admin API and the Admin WebClient to test.

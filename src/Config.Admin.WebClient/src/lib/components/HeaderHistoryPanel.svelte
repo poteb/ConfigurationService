@@ -18,12 +18,15 @@
 	let {
 		headerId,
 		dirty,
+		locked,
 		revisions,
 		onClose,
 		onReverted
 	}: {
 		headerId: string;
 		dirty: boolean;
+		/** The editor saves or reloads: a second revert now could end in the wrong order. */
+		locked: boolean;
 		revisions: Revisions;
 		onClose: () => void;
 		onReverted: () => void | Promise<void>;
@@ -107,7 +110,7 @@
 								<Button
 									size="sm"
 									variant="outline"
-									disabled={!revisions.current}
+									disabled={!revisions.current || locked}
 									onclick={() =>
 										dialog?.show(
 											entry.historyId ?? 0,

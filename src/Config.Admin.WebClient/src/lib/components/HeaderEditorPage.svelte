@@ -227,9 +227,14 @@
 			clearPageError();
 			const payload = $state.snapshot(header);
 			payload.createdUtc = new Date().toISOString();
-			// The server keeps a section that is not in the request, so a saved section must be sent as
-			// deleted. A new one was never stored.
-			payload.sections = payload.sections.filter((s) => !(s.deleted && s.isNew));
+			// The server keeps a section that is not in the request, so a stored section must be sent as
+			// deleted, with its stored content: an edit made before the delete must not replace it.
+			// A new section was never stored.
+			payload.sections = payload.sections.flatMap((s) => {
+				if (!s.deleted) return [s];
+				const stored = originalSections.get(s.id);
+				return stored ? [{ ...stored, deleted: true }] : [];
+			});
 			const result = await descriptor.api.save(payload);
 			if (!result.ok) {
 				actionError = result.error.message;
@@ -441,6 +446,7 @@
 						<HeaderHistoryPanel
 							headerId={header.id}
 							dirty={isDirty}
+							{locked}
 							{revisions}
 							onClose={() => (historyOpen = false)}
 							onReverted={reloadAfterRevert}

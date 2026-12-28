@@ -115,11 +115,16 @@ test('a deleted section stays in the list until the save; then the next one is s
 	await expect(jsonEditor(page)).toHaveCount(0);
 	await button(page, 'Undo section delete').click();
 	await expect(jsonEditor(page)).toContainText('mq-test');
+	// An edit made before the delete must not replace the stored JSON.
+	await setJson(page, '{"broken": ');
 
 	await button(page, 'Delete section').click();
 	await button(page, 'Save configuration').click();
 	await expect(cards(page)).toHaveCount(4);
-	expect(saved().configurations.filter((c) => c.deleted).map((c) => c.id)).toEqual(['sec-2']);
+	const deleted = saved().configurations.filter((c) => c.deleted);
+	expect(deleted.map((c) => c.id)).toEqual(['sec-2']);
+	expect(deleted[0].json).toContain('mq-test');
+	expect(deleted[0].environments).toContain('Test01');
 	await expect(jsonEditor(page)).toContainText('mq-staging');
 	await expect(status(page)).toHaveCount(0);
 
@@ -361,11 +366,14 @@ test('a secret has a value field and no JSON, tests, history or usages', async (
 
 test('a deleted section of a secret is sent as deleted', async ({ page }) => {
 	await open(page, '/EditSecret/secret-broker');
+	await page.getByLabel('Secret value').fill('');
 	await button(page, 'Delete section').click();
 	await button(page, 'Save secret').click();
 	await expect(cards(page)).toHaveCount(4);
-	const { secrets } = fixtures.savedSecrets[0] as { secrets: { id: string; deleted: boolean }[] };
-	expect(secrets.filter((s) => s.deleted).map((s) => s.id)).toEqual(['sec-1']);
+	const { secrets } = fixtures.savedSecrets[0] as {
+		secrets: { id: string; value: string; deleted: boolean }[];
+	};
+	expect(secrets.filter((s) => s.deleted).map((s) => [s.id, s.value])).toEqual([['sec-1', 'value-1']]);
 });
 
 test('names that occur twice show twice in the list of what is missing', async ({ page }) => {

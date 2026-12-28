@@ -47,6 +47,9 @@
 		loading = false;
 		if (!result.ok) {
 			error = result.error.message;
+			// The old entries can miss the last save, so they must not stay beside the error.
+			entries = [];
+			loaded = false;
 			return;
 		}
 		entries = (result.value.history ?? []).map((h) => ({

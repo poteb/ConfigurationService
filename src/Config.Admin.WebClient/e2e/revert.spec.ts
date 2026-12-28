@@ -270,6 +270,7 @@ test('when the reverted version does not load, the old form stays locked until a
 	await expect(page.getByText('The reverted version could not be loaded.')).toBeVisible();
 	await expect(page.getByTestId('editor-fields')).toHaveAttribute('inert');
 	await expect(page.getByTestId('editor-actions')).toHaveAttribute('inert');
+	await expect(page.getByRole('button', { name: 'Revert to this version' }).first()).toBeDisabled();
 
 	fail = false;
 	await page.getByRole('button', { name: 'Try again' }).click();
