@@ -67,16 +67,17 @@ per row at page load is too much).
 
 1. Save, Duplicate, Delete and Discard are in the top bar and nowhere else; each action in the section list and the section band has "section" in its label.
 2. Counts for unhandled applications and environments; the link opens the full list; the filter narrows it.
-3. Usages show with no click; the page is usable before they arrive; a failure shows a message and "Try again".
+3. On EditConfiguration, usages show with no click; the page is usable before they arrive; a failure shows a message and "Try again".
 4. Chips and band have the color of the group; a section with two groups has a chip color per group, and the band has the group nearest to production.
-5. Criteria 1-4 hold in light and in dark mode, on both editor pages (3 on EditSecret: see question 1).
+5. Criteria 1-4 hold in light and in dark mode, on both editor pages (3 only on EditConfiguration).
 6. Every row of the table above works. Test all fills the state of every section card with only one section open.
 7. A client that does not know the color group keeps its behaviour, and a rename keeps the stored group. MCP results are unchanged.
 8. `dotnet build src/Config.sln`, the unit tests, `npm run check`, `npm test`, `npm run build` and `npm run test:e2e` are green.
 9. **Proof** (approved by Paw, 2026-12-28): Playwright e2e tests check the four complaints (header actions not at the
    sections; unhandled shown as counts with an expandable list; usages load without a click; environment colors by
    group) in light and dark mode. They run locally. Then the same four checks on a real configuration in the test
-   environment. Expected result: all checks pass.
+   environment. Expected result: all checks pass. Check 3 runs only on
+   EditConfiguration (approved by Paw, 2026-12-28).
 
 ## Decisions
 
@@ -275,11 +276,10 @@ Test-environment proof: it needs a signed-in browser session. Paw signs in; the 
   (`DependencyGraphController.cs`). It stays until the next save, at most one day. This exists today and becomes more likely with
   automatic loading. Not fixed here: it needs a change at each place that clears the cache. A follow-up docket is proposed.
 
-## Questions for the plan review
+## Plan review by Paw, 2026-12-28
 
-See the docket, `## Questions`. The most important one: **Used by on EditSecret.** The dependency graph has no secrets: it
-matches `$ref:` only, not `$refs:` (`DependencyGraphService.cs:19`), and makes no secret vertices. The panel would always say
-"No usages", also for a secret in use. Recommendation: no "Used by" on EditSecret now, and a follow-up docket for the graph.
+Approved with all recommendations and defaults. EditSecret has no "Used by": the dependency graph matches `$ref:` only
+(`DependencyGraphService.cs:19`), so it would always say "No usages".
 
 ## AI plan review (Opus, 2026-12-28, at c96cfb1): 0 blockers, 7 should-fix, 7 nitpicks
 
