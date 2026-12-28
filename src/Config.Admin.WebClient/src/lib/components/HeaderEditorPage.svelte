@@ -49,7 +49,8 @@
 	let encryptAllJson = $state(false);
 	/** The error of the last save, duplicate or delete. */
 	let actionError = $state('');
-	let savedCount = $state(0);
+	/** Counts the saves and the reverts: a loaded section history is old after each. */
+	let writeCount = $state(0);
 	let loadFailed = $state(false);
 	let selectedId = $state('');
 	let sectionTab = $state('json');
@@ -71,7 +72,9 @@
 	let revertReloading = $state(false);
 	// Locked during a save too: an edit made then would be lost, and the save must not start twice.
 	let saving = $state(false);
-	const locked = $derived(saving || revertReloading);
+	// The form still shows the version from before the revert; a save would undo the revert.
+	let reloadFailed = $state(false);
+	const locked = $derived(saving || revertReloading || reloadFailed);
 	let leaveTarget: URL | null = null;
 	let bypassGuard = false;
 
@@ -135,7 +138,8 @@
 		tracker.reset(cloneHeader($state.snapshot(header)));
 	}
 
-	async function load() {
+	/** False when the header could not be loaded. */
+	async function load(): Promise<boolean> {
 		clearPageError();
 		actionError = '';
 		const secretsPromise = descriptor.capabilities.jsonEditor ? getSecrets() : null;
@@ -167,7 +171,7 @@
 				setPageError(result.error.message);
 				// Without a loaded header there is nothing to show; a later reload keeps the form.
 				loadFailed = tracker.baseline === null;
-				return;
+				return false;
 			}
 			header = result.value;
 		} else {
@@ -178,6 +182,7 @@
 		if (listResult.ok) otherHeaders = listResult.value.filter((h) => h.id !== header.id);
 
 		setSaved();
+		return true;
 	}
 
 	const loading = load().then(() => {
@@ -188,8 +193,9 @@
 	async function reloadAfterRevert() {
 		revertReloading = true;
 		try {
-			await load();
+			reloadFailed = !(await load());
 		} finally {
+			writeCount++;
 			revertReloading = false;
 		}
 	}
@@ -221,28 +227,29 @@
 			clearPageError();
 			const payload = $state.snapshot(header);
 			payload.createdUtc = new Date().toISOString();
-			payload.sections = payload.sections.filter((s) => !s.deleted);
-			payload.sections.forEach((s, i) => (s.index = i));
+			// The server keeps a section that is not in the request, so a saved section must be sent as
+			// deleted. A new one was never stored.
+			payload.sections = payload.sections.filter((s) => !(s.deleted && s.isNew));
 			const result = await descriptor.api.save(payload);
 			if (!result.ok) {
 				actionError = result.error.message;
 				return;
 			}
 			clearTestState(header.id);
-			const hadDeleted = header.sections.some((s) => s.deleted);
 			selectedId = selectionAfterSave();
-			header.sections = payload.sections.map((s) => ({ ...s, isNew: false }));
+			header.sections = payload.sections
+				.filter((s) => !s.deleted)
+				.map((s, index) => ({ ...s, index, isNew: false }));
 			setSaved();
-			savedCount++;
+			writeCount++;
 			if (isNew) {
 				// Back must not return to the empty-new form; the gid prop updates
 				// via the route params after this navigation.
 				bypassGuard = true;
 				await goto(descriptor.editRoute(header.id), { replace: true });
 				bypassGuard = false;
-			} else {
-				if (descriptor.capabilities.history) void revisions.load(1);
-				if (hadDeleted) await load();
+			} else if (descriptor.capabilities.history) {
+				void revisions.load(1);
 			}
 			toast.success(`${descriptor.labels.singular} saved`);
 		} finally {
@@ -395,6 +402,8 @@
 					{saving}
 					{locked}
 					reloadingAfterRevert={revertReloading}
+					{reloadFailed}
+					onRetryReload={reloadAfterRevert}
 					{status}
 					blocked={isDirty && blockedText !== ''}
 					error={actionError}
@@ -446,13 +455,13 @@
 									position={header.sections.indexOf(selected) + 1}
 									count={header.sections.length}
 									{descriptor}
-									allApplications={allApplications ?? []}
-									allEnvironments={allEnvironments ?? []}
+									{allApplications}
+									{allEnvironments}
 									{groupOf}
 									{encryptionForced}
 									canUndo={originalSections.has(selected.id) && isChanged(selected)}
 									showHistory={descriptor.capabilities.history && !isNew}
-									{savedCount}
+									{writeCount}
 									{tests}
 									bind:tab={sectionTab}
 									onUndo={() => undoSection(selected)}

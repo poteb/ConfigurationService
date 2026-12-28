@@ -9,12 +9,12 @@
 	import { authorLabel } from '#lib/revert/preview.js';
 	import { untrack } from 'svelte';
 
-	/** Loads when its tab is opened (`active`) the first time, and again after a save. */
+	/** Loads when its tab is opened (`active`) the first time, and again after a save or a revert. */
 	let {
 		section,
 		active,
-		savedCount
-	}: { section: Section; active: boolean; savedCount: number } = $props();
+		writeCount
+	}: { section: Section; active: boolean; writeCount: number } = $props();
 
 	type HistoryEntry = {
 		createdUtc: string;
@@ -32,14 +32,18 @@
 	let loaded = $state(false);
 	let loading = $state(false);
 	let error = $state('');
+	// The answer of an older request is dropped.
+	let request = 0;
 	/** The save count at the last load: the history is old after another save. */
 	let loadedAt = -1;
 
 	// Parity: page 1, size 10.
 	async function load() {
+		const mine = ++request;
 		loading = true;
 		error = '';
 		const result = await getConfigurationHistory(section.headerId, section.id, 1, 10);
+		if (mine !== request) return;
 		loading = false;
 		if (!result.ok) {
 			error = result.error.message;
@@ -57,8 +61,8 @@
 	}
 
 	$effect(() => {
-		if (!active || section.isNew || loadedAt === savedCount) return;
-		loadedAt = savedCount;
+		if (!active || section.isNew || loadedAt === writeCount) return;
+		loadedAt = writeCount;
 		untrack(() => void load());
 	});
 </script>

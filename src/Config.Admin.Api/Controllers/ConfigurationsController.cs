@@ -148,7 +148,8 @@ public class ConfigurationsController : ControllerBase
     private static List<string> ValidateConfigurationJson(ConfigurationHeader header)
     {
         var errors = new List<string>();
-        foreach (var config in header.Configurations)
+        // A section that is deleted by this save is never resolved, so its JSON must not stop the save.
+        foreach (var config in header.Configurations.Where(c => !c.Deleted))
         {
             if (string.IsNullOrWhiteSpace(config.Json))
             {

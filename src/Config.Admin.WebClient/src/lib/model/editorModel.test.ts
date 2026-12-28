@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterNames, uncovered } from './coverage';
+import { filterByName, uncovered } from './coverage';
 import { cloneHeader } from './mappers';
 import { isSectionChanged, unsavedText } from './sectionChanges';
 import { newHeader, newSection, type NamedItem } from './types';
@@ -18,12 +18,22 @@ describe('coverage', () => {
 		header.sections[0].applications = [item('b')];
 		header.sections[1].applications = [item('a')];
 		header.sections[1].deleted = true;
-		expect(uncovered([item('c'), item('b'), item('a')], header.sections, 'applications')).toEqual(['A', 'C']);
+		expect(uncovered([item('c'), item('b'), item('a')], header.sections, 'applications')).toEqual([
+			{ id: 'a', name: 'A' },
+			{ id: 'c', name: 'C' }
+		]);
+	});
+
+	it('an inactive section covers nothing', () => {
+		const header = headerWithSections(1);
+		header.sections[0].environments = [item('a')];
+		header.sections[0].isActive = false;
+		expect(uncovered([item('a')], header.sections, 'environments')).toHaveLength(1);
 	});
 
 	it('filters names without case', () => {
-		expect(filterNames(['OrderApi', 'Billing'], ' api ')).toEqual(['OrderApi']);
-		expect(filterNames(['OrderApi', 'Billing'], '')).toEqual(['OrderApi', 'Billing']);
+		expect(filterByName([item('orderapi'), item('billing')], ' Api ')).toEqual([item('orderapi')]);
+		expect(filterByName([item('orderapi'), item('billing')], '')).toHaveLength(2);
 	});
 });
 

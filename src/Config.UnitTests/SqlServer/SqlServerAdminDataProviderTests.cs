@@ -173,6 +173,44 @@ public class SqlServerAdminDataProviderTests
     }
 
     [Test]
+    public async Task InsertConfiguration_SectionSentAsDeleted_IsStoredAsDeleted()
+    {
+        ConfigurationHeader Header(bool deleted) => new()
+        {
+            Id = "h1", Name = "Config", CreatedUtc = DateTime.UtcNow, UpdateUtc = DateTime.UtcNow, IsActive = true,
+            Configurations = new List<Configuration>
+            {
+                new() { Id = "c1", HeaderId = "h1", Json = "{}", IsActive = true, Applications = new List<string>(), Environments = new List<string>() },
+                new() { Id = "c2", HeaderId = "h1", Json = "{}", IsActive = true, Deleted = deleted, Applications = new List<string>(), Environments = new List<string>() }
+            }
+        };
+        await _sut.InsertConfiguration(Header(false), CancellationToken.None);
+        await _sut.InsertConfiguration(Header(true), CancellationToken.None);
+
+        var stored = await _sut.GetConfiguration("h1", CancellationToken.None);
+        Assert.IsTrue(stored.Configurations.Single(c => c.Id == "c2").Deleted);
+        Assert.IsFalse(stored.Configurations.Single(c => c.Id == "c1").Deleted);
+    }
+
+    [Test]
+    public async Task InsertSecret_SectionSentAsDeleted_IsStoredAsDeleted()
+    {
+        SecretHeader Header(bool deleted) => new()
+        {
+            Id = "sh1", Name = "Secret", CreatedUtc = DateTime.UtcNow, UpdateUtc = DateTime.UtcNow, IsActive = true,
+            Secrets = new List<Secret>
+            {
+                new() { Id = "s1", HeaderId = "sh1", Value = "a", ValueType = "", IsActive = true, Deleted = deleted, Applications = new List<string>(), Environments = new List<string>() }
+            }
+        };
+        await _sut.InsertSecret(Header(false), CancellationToken.None);
+        await _sut.InsertSecret(Header(true), CancellationToken.None);
+
+        var conn = await _factory.CreateOpenConnection();
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<long>("SELECT [Deleted] FROM [Secrets] WHERE [Id] = 's1'"));
+    }
+
+    [Test]
     public async Task InsertConfiguration_SetsCreatedUtcOnConfigurations()
     {
         var createdUtc = new DateTime(2025, 6, 15, 10, 0, 0, DateTimeKind.Utc);

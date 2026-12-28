@@ -43,9 +43,10 @@
 		loaded = true;
 	}
 
+	// Derived: a new header object with the same id must not load again.
+	const target = $derived(`${headerId}|${refreshKey}`);
 	$effect(() => {
-		void headerId;
-		void refreshKey;
+		void target;
 		request++;
 		loaded = false;
 		usages = [];

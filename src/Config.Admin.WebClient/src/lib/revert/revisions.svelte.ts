@@ -25,6 +25,8 @@ export function createRevisions(getHeaderId: () => string) {
 		loading = false;
 		if (!result.ok) {
 			error = result.error.message;
+			// After a save or a revert the old values are wrong; the page then says "not available".
+			current = null;
 			return;
 		}
 		page = toPage;

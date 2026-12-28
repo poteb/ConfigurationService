@@ -250,3 +250,43 @@ test('Revert to this version is disabled while the editor has unsaved changes', 
 	await page.getByRole('button', { name: 'Revert to this version' }).first().locator('..').hover();
 	await expect(page.getByText('Save or discard your changes first').first()).toBeVisible();
 });
+
+test('when the reverted version does not load, the old form stays locked until a retry works', async ({
+	page
+}) => {
+	let fail = true;
+	await page.route('**/localhost:34246/Configurations/cfg-database', async (route) => {
+		if (route.request().method() === 'GET' && fixtures.revertApplyRequests.length > 0 && fail)
+			return route.fulfill({
+				status: 500,
+				headers: { 'Access-Control-Allow-Origin': '*' },
+				body: ''
+			});
+		await route.fallback();
+	});
+	await openHistory(page);
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect(page.getByText('The reverted version could not be loaded.')).toBeVisible();
+	await expect(page.getByTestId('editor-fields')).toHaveAttribute('inert');
+	await expect(page.getByTestId('editor-actions')).toHaveAttribute('inert');
+
+	fail = false;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByTestId('editor-fields')).not.toHaveAttribute('inert');
+	await expect(page.getByText('The reverted version could not be loaded.')).toHaveCount(0);
+});
+
+test('an opened section history loads again after a revert', async ({ page }) => {
+	let requests = 0;
+	page.on('request', (r) => {
+		if (r.method() === 'POST' && r.url().endsWith('/Configurations/history')) requests++;
+	});
+	await page.goto('/EditConfiguration/cfg-database');
+	await page.getByRole('tab', { name: 'History' }).click();
+	await expect.poll(() => requests).toBe(1);
+	await page.getByRole('button', { name: 'Version history', exact: true }).click();
+	await page.getByRole('button', { name: 'Revert to this version' }).first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect.poll(() => requests).toBe(2);
+});

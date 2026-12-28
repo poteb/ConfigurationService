@@ -113,13 +113,17 @@
 			<div class="flex items-center gap-2" data-testid={`color-group-${row.id}`}>
 				<Select.Root
 					type="single"
-					disabled={!saved || row.isDeleted || colorPending[row.id] === true}
+					disabled={!saved || unsaved || row.isDeleted || colorPending[row.id] === true}
 					bind:value={() => colorGroups[row.id] ?? 'None', (v: string) => saveColorGroup(row.id, toColorGroup(v))}
 				>
 					<Select.Trigger
 						class="w-36"
 						aria-label={`Color group: ${row.name}`}
-						title={saved ? undefined : 'Save the environment first'}
+						title={!saved
+							? 'Save the environment first'
+							: unsaved
+								? 'Save or discard your changes first'
+								: undefined}
 					>
 						{colorGroups[row.id] ?? 'None'}
 					</Select.Trigger>

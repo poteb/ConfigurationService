@@ -398,7 +398,17 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			const saved = route.request().postDataJSON() as Fixtures['configurations'][number];
 			fixtures.savedConfigurations.push(saved);
 			const at = fixtures.configurations.findIndex((c) => c.id === saved.id);
-			if (at >= 0) fixtures.configurations[at] = saved;
+			// As the server: a section that is not in the request stays as it is.
+			if (at >= 0)
+				fixtures.configurations[at] = {
+					...saved,
+					configurations: [
+						...saved.configurations,
+						...fixtures.configurations[at].configurations.filter(
+							(old) => !saved.configurations.some((s) => s.id === old.id)
+						)
+					]
+				};
 			else fixtures.configurations.push(saved);
 			return json({});
 		}

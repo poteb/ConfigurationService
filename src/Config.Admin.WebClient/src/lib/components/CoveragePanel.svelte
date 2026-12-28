@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { filterNames } from '#lib/model/coverage.js';
+	import { filterByName, type UncoveredItem } from '#lib/model/coverage.js';
 
 	/** The applications and environments that no section covers: counts, and the names on request. */
 	let {
@@ -8,8 +8,8 @@
 		environments
 	}: {
 		/** null: the list of all applications (or environments) could not be loaded. */
-		applications: string[] | null;
-		environments: string[] | null;
+		applications: UncoveredItem[] | null;
+		environments: UncoveredItem[] | null;
 	} = $props();
 
 	let open = $state(false);
@@ -17,7 +17,7 @@
 
 	const total = $derived((applications?.length ?? 0) + (environments?.length ?? 0));
 
-	const count = (names: string[] | null, one: string, many: string) =>
+	const count = (names: UncoveredItem[] | null, one: string, many: string) =>
 		names === null ? `${many}: not available` : `${names.length} ${names.length === 1 ? one : many}`;
 </script>
 
@@ -36,12 +36,12 @@
 			<Input bind:value={filter} placeholder={`Filter ${total} names`} aria-label="Filter what is missing" />
 			{#each [{ label: 'Environments', names: environments }, { label: 'Applications', names: applications }] as list (list.label)}
 				{#if list.names && list.names.length > 0}
-					{@const shown = filterNames(list.names, filter)}
+					{@const shown = filterByName(list.names, filter)}
 					<div>
 						<h4 class="font-semibold">{list.label}</h4>
 						<ul class="max-h-48 overflow-y-auto" aria-label={`${list.label} not covered`}>
-							{#each shown as name (name)}
-								<li class="break-all">{name}</li>
+							{#each shown as item (item.id)}
+								<li class="break-all">{item.name}</li>
 							{:else}
 								<li class="text-muted-foreground">No match</li>
 							{/each}

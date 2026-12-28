@@ -32,6 +32,12 @@ test('an error keeps the old group and shows a message', async ({ page }) => {
 	await expect(page.getByTestId('color-group-env-2').locator('[data-color-group="None"]')).toBeVisible();
 });
 
+test('a pending rename blocks the color group', async ({ page }) => {
+	const row = page.getByRole('row').filter({ has: page.getByTestId('color-group-env-2') });
+	await row.getByRole('textbox').fill('Renamed');
+	await expect(page.getByRole('button', { name: 'Color group: Renamed' })).toBeDisabled();
+});
+
 test('an unsaved environment cannot get a color group', async ({ page }) => {
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('button', { name: /^Color group:/ }).last()).toBeDisabled();

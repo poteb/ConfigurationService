@@ -6,6 +6,7 @@
 	import type { Revisions } from '#lib/revert/revisions.svelte.js';
 	import { onMount } from 'svelte';
 	import CoveragePanel from './CoveragePanel.svelte';
+	import type { UncoveredItem } from '#lib/model/coverage.js';
 	import DateTime from './DateTime.svelte';
 	import UsagesPanel from './UsagesPanel.svelte';
 
@@ -33,8 +34,8 @@
 		savedName: string;
 		encryptionForced: boolean;
 		onEncryptionChange: (checked: boolean) => void;
-		uncoveredApplications: string[] | null;
-		uncoveredEnvironments: string[] | null;
+		uncoveredApplications: UncoveredItem[] | null;
+		uncoveredEnvironments: UncoveredItem[] | null;
 		revisions: Revisions;
 		historyOpen: boolean;
 		onToggleHistory: () => void;

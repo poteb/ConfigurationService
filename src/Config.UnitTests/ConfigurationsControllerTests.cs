@@ -62,6 +62,21 @@ public class ConfigurationsControllerTests
             Arg.Is<SaveOptions?>(o => o != null && o.Mode == SaveMode.Upsert && o.UpdatedBy == "jdoe" && o.UpdatedByToken == null && o.ChangeNote == null && o.ExpectedVersion == null));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Insert_InvalidJsonStopsTheSave_OnlyWhenTheSectionIsNotDeleted(bool deleted)
+    {
+        var header = new ConfigurationHeader
+        {
+            Name = "Test",
+            Configurations = new List<Configuration> { new() { Json = "{", Deleted = deleted, Applications = "[]", Environments = "[]" } }
+        };
+
+        var result = await _controller.Insert(header, CancellationToken.None);
+
+        Assert.That(result, deleted ? Is.InstanceOf<OkResult>() : Is.InstanceOf<BadRequestObjectResult>());
+    }
+
     [Test]
     public async Task Delete_PassesUserName()
     {

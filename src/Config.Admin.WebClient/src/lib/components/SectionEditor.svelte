@@ -38,7 +38,7 @@
 		encryptionForced,
 		canUndo,
 		showHistory,
-		savedCount,
+		writeCount,
 		tests,
 		tab = $bindable(),
 		onUndo,
@@ -53,14 +53,14 @@
 		position: number;
 		count: number;
 		descriptor: EntityDescriptor;
-		allApplications: NamedItem[];
-		allEnvironments: NamedItem[];
+		allApplications: NamedItem[] | null;
+		allEnvironments: NamedItem[] | null;
 		groupOf: (environmentId: string) => ColorGroup;
 		/** The header (or the settings) encrypts every section. */
 		encryptionForced: boolean;
 		canUndo: boolean;
 		showHistory: boolean;
-		savedCount: number;
+		writeCount: number;
 		tests: SectionTests;
 		tab: string;
 		onUndo: () => void;
@@ -207,7 +207,7 @@
 				{/if}
 				{#if showHistory}
 					<Tabs.Content value="history">
-						<SectionHistoryPanel {section} active={tab === 'history'} {savedCount} />
+						<SectionHistoryPanel {section} active={tab === 'history'} {writeCount} />
 					</Tabs.Content>
 				{/if}
 			</Tabs.Root>

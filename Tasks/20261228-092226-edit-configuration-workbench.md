@@ -53,8 +53,30 @@ Progress:
 - Local proof (step: before the PR; environment: local, Playwright with a mock Admin API), 2026-12-28: passed. `e2e/workbench.spec.ts` has the four checks in light and dark mode, on both editor pages; usages on EditConfiguration only. Full e2e suite: 101 passed, 0 failed, one worker.
 - Not run yet: the four checks on a real configuration in the test environment (shared step 6).
 - Differences from the plan: closed test results no longer mount a JSON editor (with one section per page there can be hundreds); the JSON editor fills its full height; the Name column of the name tables has a minimum width; the e2e `expect` timeout is 15 s, because the first compile of a new dev server is slow.
+- PR: https://github.com/poteb/ConfigurationService/pull/234.
+- TeamCity gate at 12c8551: Build Admin Api #113 and Build Admin Client Svelte #117, both green.
+- AI PR reviews at 12c8551 (step-3 input SHA), by Opus and Astra (`gpt-6.3-astra`). 2 blockers, 9 should-fix or nitpick findings after the duplicates are merged:
+
+  | Finding | By | Result |
+  |---|---|---|
+  | blocker: "Delete section" does not delete. The client left the section out, and the server keeps a section that is not in the request. The bug is also on `main`, for configurations and secrets | both | Fixed. The client sends the section with `deleted: true`; the API does not check its JSON |
+  | blocker: when the reload after a revert fails, the old form unlocks, and a save can undo the revert | Astra | Fixed: stays locked, with "Try again" |
+  | Stored deleted sections show as "Deleted on save" | Opus | Fixed: the client leaves them out; the usages ignore them too |
+  | The list of what is missing fails on equal names | both | Fixed: key is the id |
+  | Inactive sections count as coverage | Astra | Fixed |
+  | "Select all" clears the selection when the list did not load | both | Fixed: no "Change" then |
+  | The old version stays when its reload fails | Astra | Fixed |
+  | Section history is old after a revert; a late answer can win | both | Fixed |
+  | The color select is on during an unsaved rename | Astra | Fixed |
+  | "Discard changes" loads the usages again | Opus | Fixed |
+  | A chip shows its group by color only in a section with more than one group | Astra | Accepted in part: the group is in the tooltip of the chip. A visible group label is rejected, because the approved design B shows only the name |
+  | `CLAUDE.md` describes the old e2e port method | Astra | Fixed |
+
+- Difference from the plan (Task 3.1, "the sent payload is the same as today"): a deleted section is now sent as deleted. The page does not reload after such a save.
+- After the fixes: 905 unit tests, 152 vitest tests and 106 e2e tests passed.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
+- The e2e mock replaced the full stored configuration on a save, and the real server does not. So the e2e suite could not find the delete bug. Proposed change to the review checks: compare a mock with the server for each write that the change uses.
 
 ## Questions

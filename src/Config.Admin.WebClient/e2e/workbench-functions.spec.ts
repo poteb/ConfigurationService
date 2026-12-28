@@ -36,7 +36,7 @@ type Saved = {
 	name: string;
 	createdUtc: string;
 	isJsonEncrypted: boolean;
-	configurations: { id: string; json: string; isJsonEncrypted: boolean; environments: string }[];
+	configurations: { id: string; json: string; deleted: boolean; isJsonEncrypted: boolean; environments: string }[];
 };
 const saved = (at = 0) => fixtures.savedConfigurations[at] as Saved;
 
@@ -119,9 +119,14 @@ test('a deleted section stays in the list until the save; then the next one is s
 	await button(page, 'Delete section').click();
 	await button(page, 'Save configuration').click();
 	await expect(cards(page)).toHaveCount(4);
-	expect(saved().configurations.map((c) => c.id)).toEqual(['sec-1', 'sec-3', 'sec-4', 'sec-5']);
+	expect(saved().configurations.filter((c) => c.deleted).map((c) => c.id)).toEqual(['sec-2']);
 	await expect(jsonEditor(page)).toContainText('mq-staging');
 	await expect(status(page)).toHaveCount(0);
+
+	// The server returns the stored deleted section; the page does not show it.
+	await page.reload();
+	await expect(cards(page)).toHaveCount(4);
+	await expect(page.getByText('Deleted on save')).toHaveCount(0);
 });
 
 test('duplicate and add select the new section', async ({ page }) => {
@@ -301,6 +306,9 @@ test('coverage is not available when the applications fail to load', async ({ pa
 	const panel = page.getByRole('region', { name: 'Not covered' });
 	await expect(panel).toContainText('applications: not available');
 	await expect(panel).toContainText('2 environments');
+	// "Select all" of an empty list would remove every application.
+	await expect(button(page, 'Change section applications')).toHaveCount(0);
+	await expect(button(page, 'Change section environments')).toBeVisible();
 });
 
 test('a configuration that fails to load shows the error and no form', async ({ page }) => {
@@ -349,6 +357,25 @@ test('a secret has a value field and no JSON, tests, history or usages', async (
 	await button(page, 'Save secret').click();
 	await expect.poll(() => fixtures.savedSecrets.length).toBe(1);
 	expect((fixtures.savedSecrets[0] as { secrets: { value: string }[] }).secrets[1].value).toBe('changed');
+});
+
+test('a deleted section of a secret is sent as deleted', async ({ page }) => {
+	await open(page, '/EditSecret/secret-broker');
+	await button(page, 'Delete section').click();
+	await button(page, 'Save secret').click();
+	await expect(cards(page)).toHaveCount(4);
+	const { secrets } = fixtures.savedSecrets[0] as { secrets: { id: string; deleted: boolean }[] };
+	expect(secrets.filter((s) => s.deleted).map((s) => s.id)).toEqual(['sec-1']);
+});
+
+test('names that occur twice show twice in the list of what is missing', async ({ page }) => {
+	fixtures.applications.push({ id: 'app-double', name: 'Service17' });
+	await open(page);
+	await button(page, 'Show what is missing').click();
+	await page.getByLabel('Filter what is missing').fill('service17');
+	await expect(
+		page.getByRole('list', { name: 'Applications not covered' }).getByRole('listitem')
+	).toHaveText(['Service17', 'Service17']);
 });
 
 test('the setting that encrypts all locks both checkboxes', async ({ page }) => {

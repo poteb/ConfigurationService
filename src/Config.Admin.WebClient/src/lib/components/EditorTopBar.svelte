@@ -16,6 +16,8 @@
 		saving,
 		locked,
 		reloadingAfterRevert,
+		reloadFailed,
+		onRetryReload,
 		status,
 		blocked,
 		error,
@@ -34,6 +36,9 @@
 		/** No action while a save or the reload after a revert runs. */
 		locked: boolean;
 		reloadingAfterRevert: boolean;
+		/** The reverted version did not load: the page is old and stays locked. */
+		reloadFailed: boolean;
+		onRetryReload: () => void;
 		/** What is unsaved, or why Save is off (`blocked`). */
 		status: string;
 		blocked: boolean;
@@ -53,6 +58,11 @@
 			<p role="status" class="text-sm text-muted-foreground" data-testid="revert-reloading">
 				Reloading the reverted version…
 			</p>
+		{:else if reloadFailed}
+			<p role="alert" class="text-sm font-semibold text-state-bad">
+				The reverted version could not be loaded.
+			</p>
+			<Button size="sm" variant="outline" onclick={onRetryReload}>Try again</Button>
 		{:else if status}
 			<span
 				role="status"

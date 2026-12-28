@@ -106,6 +106,8 @@ function sectionToApiSecret(section: Section): ApiSecret {
 	};
 }
 
+// The API also returns the soft-deleted sections (a delete in the editor, a revert or an agent makes
+// them). They are never resolved, so the client leaves them out; the version history restores them.
 export function configurationHeaderToClient(api: ApiConfigurationHeader): Header {
 	return {
 		id: api.id ?? '',
@@ -115,7 +117,9 @@ export function configurationHeaderToClient(api: ApiConfigurationHeader): Header
 		deleted: api.deleted ?? false,
 		isActive: api.isActive ?? true,
 		isJsonEncrypted: api.isJsonEncrypted ?? false,
-		sections: (api.configurations ?? []).map((c, i) => sectionFromApiConfiguration(c, i))
+		sections: (api.configurations ?? [])
+			.filter((c) => !c.deleted)
+			.map((c, i) => sectionFromApiConfiguration(c, i))
 	};
 }
 
@@ -141,7 +145,9 @@ export function secretHeaderToClient(api: ApiSecretHeader): Header {
 		deleted: api.deleted ?? false,
 		isActive: api.isActive ?? true,
 		isJsonEncrypted: false,
-		sections: (api.secrets ?? []).map((s, i) => sectionFromApiSecret(s, i))
+		sections: (api.secrets ?? [])
+			.filter((s) => !s.deleted)
+			.map((s, i) => sectionFromApiSecret(s, i))
 	};
 }
 
