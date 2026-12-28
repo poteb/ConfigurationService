@@ -1,7 +1,7 @@
 # Stale Usages Cache
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -37,8 +37,11 @@ Approved by Paw, 2026-12-28: Automated tests, run locally: the test that reprodu
 - Review of the fix diff (1367819..d2f6865) by Astra, one round: 0 blockers, 1 should-fix, 2 nitpicks, all accepted. (1) A cancelled request keeps its earlier response; only the store is left out. (2) The text about the rejected blocker is corrected. (3) Every wait in the tests has a time limit.
 - After the fixes: 7 new tests, full run 910 passed, 0 failed.
 - Found, not part of this docket: `GetAllConfigurationHeaders` hides every error of a header (for example a timeout), so a graph can miss that header with no log line.
+- TeamCity gate: Build Admin Api #117 (id 110778) green on b351f36, the last commit with code. The client build is not needed (only .NET code changes).
 
 Workflow feedback:
 - Proof gate: the approved proof named TeamCity for .NET unit tests that TeamCity does not run. The rule to check the CI system first exists (*Proof gate*, item 1), but the check did not find this before the approval. Proposed change: before the proof question, the main conversation reads the CI section of the repo's agent file.
 
 ## Questions
+Step: shared step 4, human review of the PR. Branch: `DARK-63-stale-usages-cache`. PR: https://github.com/poteb/ConfigurationService/pull/236.
+1. Do you approve PR #236? This includes the small relaxation of criterion 4 in the review table above: two first reads at the same moment, of which one fails, cost extra builds.
