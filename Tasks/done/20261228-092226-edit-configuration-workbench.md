@@ -1,7 +1,7 @@
 # Edit Configuration Workbench
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -91,11 +91,11 @@ Progress:
 - Shared step 10, 2026-12-28: Admin Api 0.1.0.115 and Admin Client 0.1.0.120 deployed to Production, both successful. The versions before: 0.1.0.105 and 0.1.0.101.
 - Shared step 11, in part: the Admin API starts, asks for a sign-in, and has no errors in its log. The client is the same as on test. The pages are not checked yet, because prod needs the sign-in of Paw.
 - Shared step 11 finished (prod, read only, dark mode), 2026-12-28: on `ExchangeTypes` the header actions are in the top bar, what is not covered shows as counts, and the usages load without a click. The list, a secret page and the Environments page open. No errors in the Admin API log, also none for the color column, so script 25 is in place. Not checked: the colors in prod, because the only environment (`Production`) has the group None, and the agent writes no data in prod.
+- Shared step 12 (human verification), 2026-12-28, Paw: "Approve and merge". This closes the docket. `main` has not moved since the last merge into the branch.
+- Before the merge, the main session read the code changes of the PR: no new findings.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
 - The e2e mock replaced the full stored configuration on a save, and the real server does not. So the e2e suite could not find the delete bug. Proposed change to the review checks: compare a mock with the server for each write that the change uses.
 
 ## Questions
-
-- Shared step 12 (human verification): does Paw approve prod? The approval allows the merge.
