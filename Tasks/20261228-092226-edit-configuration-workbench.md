@@ -90,6 +90,7 @@ Progress:
 - Shared step 8 (prod order), 2026-12-28, Paw: "Deploy, then merge. Script 25 is run on prod. I deploy 115 and 120, and merge after your prod check". The main session merges.
 - Shared step 10, 2026-12-28: Admin Api 0.1.0.115 and Admin Client 0.1.0.120 deployed to Production, both successful. The versions before: 0.1.0.105 and 0.1.0.101.
 - Shared step 11, in part: the Admin API starts, asks for a sign-in, and has no errors in its log. The client is the same as on test. The pages are not checked yet, because prod needs the sign-in of Paw.
+- Shared step 11 finished (prod, read only, dark mode), 2026-12-28: on `ExchangeTypes` the header actions are in the top bar, what is not covered shows as counts, and the usages load without a click. The list, a secret page and the Environments page open. No errors in the Admin API log, also none for the color column, so script 25 is in place. Not checked: the colors in prod, because the only environment (`Production`) has the group None, and the agent writes no data in prod.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -97,4 +98,4 @@ Workflow feedback:
 
 ## Questions
 
-- Shared step 11: Paw signs in to https://swiisp02:44323, then the main session checks the pages (read only). Then step 12: does Paw approve prod? The approval allows the merge.
+- Shared step 12 (human verification): does Paw approve prod? The approval allows the merge.
