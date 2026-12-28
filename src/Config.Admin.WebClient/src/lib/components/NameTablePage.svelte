@@ -30,7 +30,7 @@
 		fetchAll: () => Promise<ApiResult<Row[]>>;
 		saveOne: (row: Row) => Promise<ApiResult<void>>;
 		deleteOne: (id: string) => Promise<ApiResult<void>>;
-		/** Optional extra column after Name: its header cell content and its row cell content. */
+		/** Optional extra columns after Name: the `Table.Head` cells, and the `Table.Cell` cells of a row. */
 		extraHead?: Snippet;
 		extraCell?: Snippet<[Row]>;
 	} = $props();
@@ -110,11 +110,11 @@
 </div>
 
 {#await loading then}
-	<Table.Root class="max-w-3xl">
+	<Table.Root class="max-w-4xl">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head class="w-72">Name</Table.Head>
-				{#if extraHead}<Table.Head>{@render extraHead()}</Table.Head>{/if}
+				{@render extraHead?.()}
 				<Table.Head>Usages</Table.Head>
 				<Table.Head class="w-8"></Table.Head>
 			</Table.Row>
@@ -122,8 +122,8 @@
 		<Table.Body>
 			{#each rows as row (row.id)}
 				<Table.Row class={row.isDeleted ? 'opacity-50 line-through' : ''}>
-					<Table.Cell><Input bind:value={row.name} placeholder="enter name" disabled={row.isDeleted} /></Table.Cell>
-					{#if extraCell}<Table.Cell>{@render extraCell(row)}</Table.Cell>{/if}
+					<Table.Cell class="min-w-44"><Input bind:value={row.name} placeholder="enter name" disabled={row.isDeleted} /></Table.Cell>
+					{@render extraCell?.(row)}
 					<Table.Cell>
 						<UsagesPanel headerId={row.id} editRoute={(gid) => `/EditConfiguration/${encodeURIComponent(gid)}`} />
 					</Table.Cell>

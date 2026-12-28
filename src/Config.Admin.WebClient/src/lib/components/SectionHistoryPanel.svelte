@@ -7,9 +7,14 @@
 	import { namedItemsFromString } from '#lib/model/mappers.js';
 	import type { Section } from '#lib/model/types.js';
 	import { authorLabel } from '#lib/revert/preview.js';
-	import { setPageError } from '#lib/stores/pageError.svelte.js';
+	import { untrack } from 'svelte';
 
-	let { section }: { section: Section } = $props();
+	/** Loads when its tab is opened (`active`) the first time, and again after a save. */
+	let {
+		section,
+		active,
+		savedCount
+	}: { section: Section; active: boolean; savedCount: number } = $props();
 
 	type HistoryEntry = {
 		createdUtc: string;
@@ -26,14 +31,18 @@
 	let entries = $state<HistoryEntry[]>([]);
 	let loaded = $state(false);
 	let loading = $state(false);
+	let error = $state('');
+	/** The save count at the last load: the history is old after another save. */
+	let loadedAt = -1;
 
 	// Parity: page 1, size 10.
 	async function load() {
 		loading = true;
+		error = '';
 		const result = await getConfigurationHistory(section.headerId, section.id, 1, 10);
 		loading = false;
 		if (!result.ok) {
-			setPageError(result.error.message);
+			error = result.error.message;
 			return;
 		}
 		entries = (result.value.history ?? []).map((h) => ({
@@ -46,17 +55,29 @@
 		}));
 		loaded = true;
 	}
+
+	$effect(() => {
+		if (!active || section.isNew || loadedAt === savedCount) return;
+		loadedAt = savedCount;
+		untrack(() => void load());
+	});
 </script>
 
-<div class="mt-2 rounded-md border">
+<div class="rounded-md border">
 	<div class="flex items-center gap-2 border-b bg-muted/40 px-2 py-1">
-		<span class="text-sm font-medium">History</span>
-		<Button variant="ghost" size="sm" disabled={loading} onclick={load}>
-			{loaded ? 'Reload' : 'Load'}
+		<Button variant="ghost" size="sm" disabled={loading || section.isNew} onclick={load}>
+			{error ? 'Try again' : 'Reload'}
 		</Button>
 	</div>
-	{#if loaded && entries.length === 0}
-		<p class="px-2 py-1 text-xs text-muted-foreground">No history.</p>
+	{#if error}
+		<p role="alert" class="px-3 py-2 text-sm text-destructive">{error}</p>
+	{/if}
+	{#if section.isNew}
+		<p class="px-3 py-2 text-sm text-muted-foreground">This section is not saved yet.</p>
+	{:else if loading && !loaded}
+		<p class="px-3 py-2 text-sm text-muted-foreground">Loading…</p>
+	{:else if loaded && entries.length === 0}
+		<p class="px-3 py-2 text-sm text-muted-foreground">No history.</p>
 	{:else if entries.length > 0}
 		<Accordion.Root type="multiple" class="px-2">
 			{#each entries as entry, i (i)}

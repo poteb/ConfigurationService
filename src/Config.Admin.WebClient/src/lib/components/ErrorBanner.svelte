@@ -6,7 +6,7 @@
 
 {#if pageError.message}
 	<div
-		class="mb-4 flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
+		class="mb-4 flex [main:has([data-workbench])_&]:m-4 items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
 		role="alert"
 	>
 		<CircleAlertIcon class="mt-0.5 size-4 shrink-0" />

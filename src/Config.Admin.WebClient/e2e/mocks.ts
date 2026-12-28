@@ -91,8 +91,22 @@ export function makeFixtures() {
 		otherUsersTokens: [] as MockAdminToken[],
 		/** Token values the mock API has returned, in order. */
 		issuedTokenValues: [] as string[],
+		/** GET Applications. */
+		applications: [APP],
+		/** GET DependencyGraph: who references whom. */
+		dependencyEdges: [] as MockEdge[],
+		/** When set, GET DependencyGraph fails. */
+		dependencyGraphFails: false,
+		/** How many times GET DependencyGraph was called. */
+		dependencyGraphRequests: 0,
+		/** `encryptAllJson` in GET Settings. */
+		encryptAllJson: false,
 		/** GET Environments. */
 		environments: [{ id: 'env-1', name: 'Test', agentsMayWrite: false }] as MockEnvironment[],
+		/** Bodies of PUT Environments/{id}/color-group, with the id. */
+		colorGroupRequests: [] as { id: string; body: unknown }[],
+		/** When set, PUT Environments/{id}/color-group fails. */
+		colorGroupFails: false,
 		/** Bodies of PUT Environments/{id}/agents-may-write, with the id. */
 		agentsMayWriteRequests: [] as { id: string; body: unknown }[],
 		/** GET Configurations/{id}/revisions (any id); null answers 404. */
@@ -138,7 +152,94 @@ export type MockSectionHistoryEntry = {
 	[key: string]: unknown;
 };
 
-export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean };
+export type MockEnvironment = { id: string; name: string; agentsMayWrite: boolean; colorGroup?: string };
+
+export type MockEdge = { fromId: string; toId: string; fromName: string; toName: string };
+
+const WORKBENCH_ENVIRONMENTS: MockEnvironment[] = [
+	['Development', 'Development'],
+	['Autotest', 'Development'],
+	['Build', 'Development'],
+	['Test01', 'Test'],
+	['Test02', 'Test'],
+	['Test03', 'Test'],
+	['Staging', 'Staging'],
+	['Facility_North', 'Production'],
+	['Facility_South', 'Production'],
+	['Sandbox', 'None'],
+	['Training', 'Unknown to this client']
+].map(([name, colorGroup]) => ({ id: `env-${name}`, name, agentsMayWrite: false, colorGroup }));
+
+/** A configuration and a secret with 5 sections, all color groups and many uncovered applications. */
+export function workbenchFixtures() {
+	const fixtures = makeFixtures();
+	const apps = ['OrderApi', 'TrackingApi', 'RouteService', 'NotificationService'];
+	fixtures.applications = [
+		...apps,
+		...Array.from({ length: 43 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`)
+	].map((name) => ({ id: `app-${name}`, name }));
+	fixtures.environments = structuredClone(WORKBENCH_ENVIRONMENTS);
+	const items = (prefix: string, names: string[]) =>
+		namedItems(names.map((name) => ({ id: `${prefix}-${name}`, name })));
+	const json = (host: string, extra = {}) =>
+		JSON.stringify(
+			{ Host: host, Port: 5671, Password: '$refs:DbPassword#', Retry: '$ref:AppSettings#Conn', ...extra },
+			null,
+			2
+		);
+	const sections = [
+		{ environments: ['Development', 'Autotest', 'Build'], applications: apps, json: json('mq-dev') },
+		{ environments: ['Test01', 'Test02', 'Test03'], applications: apps, json: json('mq-test') },
+		{ environments: ['Staging'], applications: apps.slice(0, 2), json: json('mq-staging') },
+		{
+			environments: ['Staging', 'Test01'],
+			applications: apps.slice(2),
+			json: json('mq-both', { Extra: '$ref:MissingConfig#' })
+		},
+		{ environments: ['Facility_North', 'Facility_South'], applications: ['RouteService'], json: json('mq-prod') }
+	].map((s, i) => ({
+		id: `sec-${i + 1}`,
+		json: s.json,
+		value: `value-${i + 1}`,
+		valueType: '',
+		createdUtc: '2026-11-11T10:15:00Z',
+		isActive: true,
+		deleted: false,
+		isJsonEncrypted: false,
+		applications: items('app', s.applications),
+		environments: items('env', s.environments)
+	}));
+	const header = {
+		createdUtc: '2026-11-11T10:15:00Z',
+		updateUtc: '2026-12-18T13:02:00Z',
+		deleted: false,
+		isActive: true
+	};
+	fixtures.configurations.push({
+		...header,
+		id: 'cfg-broker',
+		name: 'MessageBroker',
+		isJsonEncrypted: false,
+		configurations: sections.map((s) => ({ ...s, headerId: 'cfg-broker' }))
+	});
+	fixtures.secrets.push({
+		...header,
+		id: 'secret-broker',
+		name: 'BrokerPassword',
+		secrets: sections.map((s) => ({ ...s, headerId: 'secret-broker' }))
+	});
+	fixtures.dependencyEdges = ['OrderPipeline', 'TrackingIngest', 'RouteSync'].map((name) => ({
+		fromId: `cfg-${name}`,
+		fromName: name,
+		toId: 'cfg-broker',
+		toName: 'MessageBroker'
+	}));
+	fixtures.revisions = {
+		current: { version: 14, updatedUtc: '2026-12-18T13:02:00Z', updatedBy: 'anna', changeNote: null },
+		entries: []
+	};
+	return fixtures;
+}
 
 export type MockRevisions = {
 	current: { version: number; updatedUtc: string; updatedBy: string; changeNote: string | null };
@@ -294,7 +395,11 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		if (path.startsWith('/Configurations/delete/') && method === 'POST') return json({}, 200);
 		if (path === '/Configurations' && method === 'POST') {
 			if (fixtures.saveErrors) return json({ errors: fixtures.saveErrors }, 400);
-			fixtures.savedConfigurations.push(route.request().postDataJSON());
+			const saved = route.request().postDataJSON() as Fixtures['configurations'][number];
+			fixtures.savedConfigurations.push(saved);
+			const at = fixtures.configurations.findIndex((c) => c.id === saved.id);
+			if (at >= 0) fixtures.configurations[at] = saved;
+			else fixtures.configurations.push(saved);
 			return json({});
 		}
 		if (path === '/Configurations/headerhistory' && method === 'POST')
@@ -336,7 +441,7 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			return found ? json({ secret: found }) : json({}, 404);
 		}
 
-		if (path === '/Applications') return json({ applications: [{ id: 'app-1', name: 'DemoApp' }] });
+		if (path === '/Applications') return json({ applications: fixtures.applications });
 		if (path === '/Environments' && method === 'GET')
 			return json({ environments: fixtures.environments });
 		if (path === '/Environments') return json({});
@@ -353,19 +458,35 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 				body: ''
 			});
 		}
+		const colorGroupMatch = /^\/Environments\/([^/]+)\/color-group$/.exec(path);
+		if (colorGroupMatch && method === 'PUT') {
+			const body = route.request().postDataJSON() as { value: string };
+			fixtures.colorGroupRequests.push({ id: colorGroupMatch[1], body });
+			if (fixtures.colorGroupFails) return json({ detail: 'Failed to change the color group.' }, 500);
+			const env = fixtures.environments.find((e) => e.id === colorGroupMatch[1]);
+			if (!env) return json({}, 404);
+			env.colorGroup = body.value;
+			return json({});
+		}
 		if (path === '/Settings' && method === 'GET')
-			return json({ settings: { encryptAllJson: false } });
+			return json({ settings: { encryptAllJson: fixtures.encryptAllJson } });
 		if (path === '/Settings' && method === 'POST') return json({});
 		if (path === '/ApiKeys' && method === 'GET')
 			return json({ apiKeys: { keys: [{ name: 'dev', key: 'csk_test' }] } });
 		if (path === '/ApiKeys' && method === 'POST') return json({});
-		if (path === '/DependencyGraph') return json({ vertices: [], edges: [] });
+		if (path === '/DependencyGraph') {
+			fixtures.dependencyGraphRequests++;
+			if (fixtures.dependencyGraphFails) return json({ detail: 'graph failed' }, 500);
+			return json({ vertices: [], edges: fixtures.dependencyEdges });
+		}
 		if (path === '/Configuration' && method === 'POST') {
+			const { inputJson } = route.request().postDataJSON() as { inputJson: string };
+			const input = Buffer.from(inputJson, 'base64').toString();
 			return json({
 				outputJson: Buffer.from('{"resolved":true}').toString('base64'),
 				application: 'app-1',
 				environment: 'env-1',
-				problems: []
+				problems: input.includes('MissingConfig') ? ['Reference not found: MissingConfig'] : []
 			});
 		}
 

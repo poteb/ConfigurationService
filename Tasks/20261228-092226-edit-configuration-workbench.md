@@ -47,5 +47,14 @@ Progress:
   2. The encryption bug is fixed here (plan Task 3.7). The e2e test comes first and must fail on the old code.
   3. The red group is Production.
   4. The usage cache fix for a delete is included. The main session files the follow-ups (secrets in the dependency graph, the stale-graph race).
+- 2026-12-28: implemented (Tasks 1-6).
+- Encryption bug, reproduced on the old client code: `e2e/section-encryption.spec.ts` failed (the save sent `isJsonEncrypted: false` for a section that was loaded with `true`). It passes with the fix of Task 3.7.
+- Script 25 ran two times on a local SQL Server LocalDB, on the old schema and on a new one: OK. Existing rows and an old-style INSERT get `None`.
+- Local proof (step: before the PR; environment: local, Playwright with a mock Admin API), 2026-12-28: passed. `e2e/workbench.spec.ts` has the four checks in light and dark mode, on both editor pages; usages on EditConfiguration only. Full e2e suite: 101 passed, 0 failed, one worker.
+- Not run yet: the four checks on a real configuration in the test environment (shared step 6).
+- Differences from the plan: closed test results no longer mount a JSON editor (with one section per page there can be hundreds); the JSON editor fills its full height; the Name column of the name tables has a minimum width; the e2e `expect` timeout is 15 s, because the first compile of a new dev server is slow.
+
+Workflow feedback:
+- `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
 
 ## Questions

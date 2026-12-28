@@ -32,9 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 async function loadSectionHistory(page: Page) {
 	await page.goto('/EditConfiguration/cfg-database');
-	// Sections start collapsed; the History panel is inside the section.
-	await page.getByRole('button', { name: 'Expand all' }).first().click();
-	await page.getByRole('button', { name: 'Load', exact: true }).click();
+	await page.getByRole('tab', { name: 'History' }).click();
 	await expect(page.getByTestId('section-history-entry').first()).toBeVisible();
 	return page.getByTestId('section-history-entry');
 }

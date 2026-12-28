@@ -1,57 +1,77 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { getApplications, getEnvironments, getSecrets, getSettings } from '#lib/api/adminApi.js';
-	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { createDirtyTracker } from '#lib/dirty.svelte.js';
 	import type { EntityDescriptor } from '#lib/entities/descriptor.js';
 	import { validateJson } from '#lib/editor/format.js';
+	import { toColorGroup, type ColorGroup } from '#lib/environments/colorGroups.js';
+	import { uncovered } from '#lib/model/coverage.js';
 	import { cloneHeader, copyHeader, copySection } from '#lib/model/mappers.js';
 	import { newHeader, newSection, type Header, type NamedItem, type Section } from '#lib/model/types.js';
+	import { isSectionChanged, unsavedText } from '#lib/model/sectionChanges.js';
 	import { extractPropertyPaths } from '#lib/refs/suggestions.js';
 	import type { ParsedRef } from '#lib/refs/refGrammar.js';
+	import { createRevisions } from '#lib/revert/revisions.svelte.js';
 	import { clearPageError, setPageError } from '#lib/stores/pageError.svelte.js';
-	import { clearTestState, requestSectionTestRun } from '#lib/stores/testState.svelte.js';
-	import DateTime from './DateTime.svelte';
+	import { clearTestState } from '#lib/stores/testState.svelte.js';
+	import { createSectionTests } from '#lib/tests/sectionTests.svelte.js';
 	import ConfirmDialog from './dialogs/ConfirmDialog.svelte';
 	import DeleteDialog from './dialogs/DeleteDialog.svelte';
 	import DuplicateNameDialog from './dialogs/DuplicateNameDialog.svelte';
 	import ReorderDialog from './dialogs/ReorderDialog.svelte';
+	import EditorTopBar from './EditorTopBar.svelte';
+	import HeaderDetails from './HeaderDetails.svelte';
 	import HeaderHistoryPanel from './HeaderHistoryPanel.svelte';
-	import SectionPanel from './SectionPanel.svelte';
-	import UsagesPanel from './UsagesPanel.svelte';
+	import SectionEditor from './SectionEditor.svelte';
+	import SectionList from './SectionList.svelte';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import type { Snippet } from 'svelte';
 
-	let {
-		descriptor,
-		gid,
-		extraPanels
-	}: { descriptor: EntityDescriptor; gid?: string; extraPanels?: Snippet<[Section]> } = $props();
+	/*
+	 * The editor workbench of a configuration or a secret: the actions on the header in the top bar,
+	 * the list of sections, the selected section, and the details of the header. This component has
+	 * the state, the load and the save; the parts are in their own components.
+	 */
+	let { descriptor, gid }: { descriptor: EntityDescriptor; gid?: string } = $props();
 
 	const isNew = $derived(!gid);
+	const entityLabel = $derived(descriptor.labels.singular.toLowerCase());
 
 	let header = $state<Header>(newHeader());
-	let allApplications = $state<NamedItem[]>([]);
-	let allEnvironments = $state<NamedItem[]>([]);
+	// null: could not be loaded.
+	let allApplications = $state<NamedItem[] | null>([]);
+	let allEnvironments = $state<NamedItem[] | null>([]);
+	// Not a field of the environments in a section: it would take part in the dirty compare.
+	let environmentGroups = $state.raw(new Map<string, ColorGroup>());
 	let otherHeaders = $state<Header[]>([]);
 	let secretNames = $state<string[]>([]);
 	let encryptAllJson = $state(false);
-	let saveError = $state('');
+	/** The error of the last save, duplicate or delete. */
+	let actionError = $state('');
 	let savedCount = $state(0);
-	let expandedSections = $state<string[]>([]);
-	let originalSections = new Map<string, Section>();
+	let loadFailed = $state(false);
+	let selectedId = $state('');
+	let sectionTab = $state('json');
+	let historyOpen = $state(false);
+	/** The sections as last loaded or saved. */
+	let originalSections = $state.raw(new Map<string, Section>());
+
+	const tests = createSectionTests();
+	onDestroy(() => tests.dispose());
+	const revisions = createRevisions(() => header.id);
 
 	let deleteOpen = $state(false);
 	let duplicateOpen = $state(false);
 	let reorderOpen = $state(false);
 	let leaveOpen = $state(false);
+	let discardOpen = $state(false);
 	// After a revert the editor reloads the reverted version; until then the form is stale and
 	// locked, so no edit can be made to it (and lost by the reload).
 	let revertReloading = $state(false);
+	// Locked during a save too: an edit made then would be lost, and the save must not start twice.
+	let saving = $state(false);
+	const locked = $derived(saving || revertReloading);
 	let leaveTarget: URL | null = null;
 	let bypassGuard = false;
 
@@ -66,26 +86,58 @@
 	});
 
 	const activeSections = $derived(header.sections.filter((s) => !s.deleted));
-	const invalidJson = $derived(
-		descriptor.capabilities.jsonEditor &&
-			activeSections.some((s) => validateJson(s.json).status === 'invalid')
+	const invalidSection = $derived(
+		descriptor.capabilities.jsonEditor
+			? header.sections.findIndex((s) => !s.deleted && validateJson(s.json).status === 'invalid') + 1
+			: 0
 	);
-	const canSave = $derived(isDirty && nameError === '' && !invalidJson);
-	const encryptionForced = $derived(encryptAllJson);
+	const canSave = $derived(isDirty && nameError === '' && invalidSection === 0 && !locked);
+	const encryptionForced = $derived(
+		descriptor.capabilities.encryption && (header.isJsonEncrypted || encryptAllJson)
+	);
 
-	const unhandled = $derived.by(() => {
-		const active = header.sections.filter((s) => !s.deleted);
-		const usedApps = new Set(active.flatMap((s) => s.applications.map((a) => a.id)));
-		const usedEnvs = new Set(active.flatMap((s) => s.environments.map((e) => e.id)));
-		return {
-			applications: allApplications.filter((a) => !usedApps.has(a.id)).map((a) => a.name),
-			environments: allEnvironments.filter((e) => !usedEnvs.has(e.id)).map((e) => e.name)
-		};
+	const blockedText = $derived.by(() => {
+		if (header.name.trim() === '') return 'Enter a name to save';
+		if (nameError) return 'The name already exists';
+		return invalidSection > 0 ? `Invalid JSON in section ${invalidSection}` : '';
 	});
+	const status = $derived.by(() => {
+		if (saving) return '';
+		if (blockedText && (isDirty || isNew)) return blockedText;
+		return isDirty && tracker.baseline ? unsavedText(header, tracker.baseline) : '';
+	});
+
+	const selected = $derived(
+		header.sections.find((s) => s.id === selectedId) ?? header.sections.at(0)
+	);
+
+	const groupOf = (environmentId: string): ColorGroup =>
+		environmentGroups.get(environmentId) ?? 'None';
+	const isChanged = (section: Section): boolean =>
+		isSectionChanged(section, originalSections.get(section.id));
+
+	function toNamedItems(items: { id?: string | null; name?: string | null }[]): NamedItem[] {
+		return items.map((item) => ({
+			id: item.id ?? '',
+			name: item.name ?? '',
+			isDeleted: false,
+			isSelected: false
+		}));
+	}
+
+	/** The present header is what is saved: the base for the unsaved state, undo and discard. */
+	function setSaved() {
+		// Pin the default (the first), so that it stays selected after a reorder.
+		selectedId = selected?.id ?? '';
+		originalSections = new Map(
+			header.sections.map((s) => [s.id, structuredClone($state.snapshot(s))])
+		);
+		tracker.reset(cloneHeader($state.snapshot(header)));
+	}
 
 	async function load() {
 		clearPageError();
-		saveError = '';
+		actionError = '';
 		const secretsPromise = descriptor.capabilities.jsonEditor ? getSecrets() : null;
 		const [settingsResult, appsResult, envsResult, listResult] = await Promise.all([
 			getSettings(),
@@ -102,42 +154,36 @@
 		}
 		if (settingsResult.ok) encryptAllJson = settingsResult.value.settings?.encryptAllJson ?? false;
 		else setPageError(settingsResult.error.message);
-		if (appsResult.ok)
-			allApplications = (appsResult.value.applications ?? []).map((a) => ({
-				id: a.id ?? '',
-				name: a.name ?? '',
-				isDeleted: false,
-				isSelected: false
-			}));
+		allApplications = appsResult.ok ? toNamedItems(appsResult.value.applications ?? []) : null;
+		allEnvironments = envsResult.ok ? toNamedItems(envsResult.value.environments ?? []) : null;
 		if (envsResult.ok)
-			allEnvironments = (envsResult.value.environments ?? []).map((e) => ({
-				id: e.id ?? '',
-				name: e.name ?? '',
-				isDeleted: false,
-				isSelected: false
-			}));
+			environmentGroups = new Map(
+				(envsResult.value.environments ?? []).map((e) => [e.id ?? '', toColorGroup(e.colorGroup)])
+			);
 
 		if (gid) {
 			const result = await descriptor.api.get(gid);
 			if (!result.ok) {
 				setPageError(result.error.message);
+				// Without a loaded header there is nothing to show; a later reload keeps the form.
+				loadFailed = tracker.baseline === null;
 				return;
 			}
 			header = result.value;
-			applyEncryptionCascade(header.isJsonEncrypted || encryptAllJson);
 		} else {
 			header = newHeader();
 		}
+		// Only when it is forced: a section can also be encrypted by its own flag, which must stay.
+		if (header.isJsonEncrypted || encryptAllJson) applyEncryptionCascade(true);
 		if (listResult.ok) otherHeaders = listResult.value.filter((h) => h.id !== header.id);
 
-		originalSections = new Map(
-			header.sections.map((s) => [s.id, structuredClone($state.snapshot(s))])
-		);
-		tracker.reset(cloneHeader($state.snapshot(header)));
-		expandedSections = isNew ? header.sections.map((s) => s.id) : [];
+		setSaved();
 	}
 
-	const loading = load();
+	const loading = load().then(() => {
+		// The version is not part of the header, so the page does not wait for it.
+		if (gid && !loadFailed && descriptor.capabilities.history) void revisions.load(1);
+	});
 
 	async function reloadAfterRevert() {
 		revertReloading = true;
@@ -160,44 +206,59 @@
 		header.sections.forEach((s, i) => (s.index = i));
 	}
 
-	async function save(): Promise<boolean> {
-		if (!canSave) return false;
-		saveError = '';
-		clearPageError();
-		header.createdUtc = new Date().toISOString();
-		const hadDeleted = header.sections.some((s) => s.deleted);
-		const fullSections = header.sections;
-		header.sections = header.sections.filter((s) => !s.deleted);
-		reindex();
-		const result = await descriptor.api.save($state.snapshot(header));
-		if (result.ok) {
-			clearTestState(header.id);
-			savedCount++;
-			if (hadDeleted) {
-				await load();
-			} else {
-				for (const s of header.sections) s.isNew = false;
-				originalSections = new Map(
-					header.sections.map((s) => [s.id, structuredClone($state.snapshot(s))])
-				);
-				tracker.reset(cloneHeader($state.snapshot(header)));
+	/** What stays selected when a save removes the deleted sections: the next one, else the previous. */
+	function selectionAfterSave(): string {
+		const at = header.sections.findIndex((s) => s.id === selected?.id);
+		const next = header.sections.slice(Math.max(at, 0)).find((s) => !s.deleted);
+		return (next ?? header.sections.slice(0, Math.max(at, 0)).findLast((s) => !s.deleted))?.id ?? '';
+	}
+
+	async function save(): Promise<void> {
+		if (!canSave) return;
+		saving = true;
+		try {
+			actionError = '';
+			clearPageError();
+			const payload = $state.snapshot(header);
+			payload.createdUtc = new Date().toISOString();
+			payload.sections = payload.sections.filter((s) => !s.deleted);
+			payload.sections.forEach((s, i) => (s.index = i));
+			const result = await descriptor.api.save(payload);
+			if (!result.ok) {
+				actionError = result.error.message;
+				return;
 			}
+			clearTestState(header.id);
+			const hadDeleted = header.sections.some((s) => s.deleted);
+			selectedId = selectionAfterSave();
+			header.sections = payload.sections.map((s) => ({ ...s, isNew: false }));
+			setSaved();
+			savedCount++;
 			if (isNew) {
 				// Back must not return to the empty-new form; the gid prop updates
 				// via the route params after this navigation.
 				bypassGuard = true;
 				await goto(descriptor.editRoute(header.id), { replace: true });
 				bypassGuard = false;
+			} else {
+				if (descriptor.capabilities.history) void revisions.load(1);
+				if (hadDeleted) await load();
 			}
 			toast.success(`${descriptor.labels.singular} saved`);
-			return true;
+		} finally {
+			saving = false;
 		}
-		header.sections = fullSections;
-		saveError = result.error.message;
-		return false;
+	}
+
+	function discard() {
+		const saved = tracker.baseline;
+		if (!saved) return;
+		header = cloneHeader($state.snapshot(saved) as Header);
+		actionError = '';
 	}
 
 	async function duplicateHeader(newName: string) {
+		actionError = '';
 		const copy = copyHeader($state.snapshot(header), true);
 		copy.name = newName;
 		const result = await descriptor.api.save(copy);
@@ -207,15 +268,17 @@
 				duration: 8000
 			});
 		} else {
-			setPageError(result.error.message);
+			actionError = result.error.message;
 		}
 	}
 
 	function duplicateSection(section: Section) {
-		const copy = copySection(structuredClone($state.snapshot(section)), true);
+		const copy = copySection($state.snapshot(section), true);
+		copy.isNew = true;
 		const at = header.sections.findIndex((s) => s.id === section.id) + 1;
 		header.sections.splice(at, 0, copy);
 		reindex();
+		selectedId = copy.id;
 		clearTestState(header.id);
 	}
 
@@ -223,15 +286,16 @@
 		const original = originalSections.get(section.id);
 		if (!original) return;
 		const at = header.sections.findIndex((s) => s.id === section.id);
-		if (at >= 0) header.sections[at] = structuredClone(original);
+		if (at < 0) return;
+		header.sections[at] = { ...structuredClone(original), index: section.index };
+		if (encryptionForced) header.sections[at].isJsonEncrypted = true;
 	}
 
 	async function confirmDelete(softDelete: boolean) {
-		clearPageError();
+		actionError = '';
 		const result = await descriptor.api.delete(header.id, !softDelete);
 		if (!result.ok) {
-			// Stay on the page so the error is actually visible.
-			setPageError(result.error.message);
+			actionError = result.error.message;
 			return;
 		}
 		bypassGuard = true;
@@ -241,13 +305,10 @@
 	function addSection() {
 		const section = newSection(header.id, header.sections.length);
 		if (descriptor.capabilities.encryption)
-			section.isJsonEncrypted = header.isJsonEncrypted || encryptAllJson;
+			section.isJsonEncrypted = encryptionForced;
 		header.sections.push(section);
 		reindex();
-		expandedSections = [...expandedSections, section.id];
-		requestAnimationFrame(() =>
-			document.getElementById('editor-bottom')?.scrollIntoView({ behavior: 'smooth' })
-		);
+		selectSection(section.id);
 	}
 
 	// Soft-deleted sections are excluded from the reorder dialog; they keep
@@ -262,15 +323,9 @@
 		clearTestState(header.id);
 	}
 
-	function testAll() {
-		expandedSections = activeSections.map((s) => s.id);
-		// Panels mount when their accordion item opens; signal on the next tick.
-		requestAnimationFrame(() => requestSectionTestRun(header.id));
-	}
-
-	function toggleExpandAll() {
-		expandedSections =
-			expandedSections.length < activeSections.length ? activeSections.map((s) => s.id) : [];
+	function selectSection(id: string) {
+		selectedId = id;
+		historyOpen = false;
 	}
 
 	// $ref helpers (configs only)
@@ -321,143 +376,157 @@
 	}}
 />
 
-{#await loading}
-	<p class="text-muted-foreground">Loading…</p>
-{:then}
-	{#snippet toolbar()}
-		<div class="flex flex-wrap items-center gap-1">
-			<Button size="sm" disabled={!canSave} onclick={save}>Save</Button>
-			{#if !isNew}
-				<Button size="sm" variant="outline" onclick={() => (duplicateOpen = true)}>Duplicate</Button>
-				<Button size="sm" variant="destructive" onclick={() => (deleteOpen = true)}>Delete</Button>
-			{/if}
-			<Button size="sm" variant="outline" onclick={addSection}>Add section</Button>
-			{#if descriptor.capabilities.tests}
-				<Button size="sm" variant="outline" onclick={testAll}>Test all</Button>
-			{/if}
-			<Button
-				size="sm"
-				variant="outline"
-				disabled={header.sections.length <= 1}
-				onclick={() => (reorderOpen = true)}>Reorder</Button
+<div
+	data-workbench
+	class="@container flex min-h-full flex-col text-sm"
+	aria-busy={locked}
+>
+	{#await loading}
+		<p class="p-4 text-muted-foreground md:p-7">Loading…</p>
+	{:then}
+		{#if !loadFailed}
+			<div class="sticky top-0 z-20 border-b bg-background">
+				<EditorTopBar
+					title={isNew ? `New ${entityLabel}` : header.name}
+					{entityLabel}
+					{isNew}
+					dirty={isDirty}
+					{canSave}
+					{saving}
+					{locked}
+					reloadingAfterRevert={revertReloading}
+					{status}
+					blocked={isDirty && blockedText !== ''}
+					error={actionError}
+					onSave={save}
+					onDiscard={() => (discardOpen = true)}
+					onDuplicate={() => (duplicateOpen = true)}
+					onDelete={() => (deleteOpen = true)}
+				/>
+			</div>
+
+			<div
+				class="grid flex-1 grid-cols-1 @2xl:grid-cols-[290px_minmax(0,1fr)] @4xl:grid-cols-[290px_minmax(0,1fr)_236px]"
 			>
-			<Button size="sm" variant="ghost" onclick={toggleExpandAll}>
-				{expandedSections.length < activeSections.length ? 'Expand all' : 'Collapse all'}
-			</Button>
-		</div>
-	{/snippet}
-
-	<div class="flex flex-col gap-4" aria-busy={revertReloading}>
-		<h1 class="text-xl font-semibold">
-			{isNew ? `New ${descriptor.labels.singular.toLowerCase()}` : header.name}
-		</h1>
-
-		{#if revertReloading}
-			<p role="status" class="text-sm text-muted-foreground" data-testid="revert-reloading">
-				Reloading the reverted version…
-			</p>
-		{/if}
-
-		<div class="grid gap-4 md:grid-cols-2" inert={revertReloading} data-testid="editor-fields">
-			<div class="flex flex-col gap-3">
-				<div class="flex flex-col gap-1">
-					<Label for="header-name">Name</Label>
-					<Input id="header-name" bind:value={header.name} />
-					{#if nameError && (header.name.length > 0 || !isNew)}
-						<span class="text-xs text-destructive">{nameError}</span>
-					{/if}
-				</div>
-				<div class="flex items-center gap-4 text-sm">
-					<span class="text-muted-foreground">Created: <DateTime value={header.createdUtc} /></span>
-					<label class="flex items-center gap-2">
-						<Checkbox bind:checked={header.isActive} /> Active
-					</label>
-					{#if descriptor.capabilities.encryption}
-						<label class="flex items-center gap-2">
-							<Checkbox
-								checked={header.isJsonEncrypted}
-								disabled={encryptionForced}
-								onCheckedChange={(v: boolean) => applyEncryptionCascade(v === true)}
-							/>
-							Encryption
-						</label>
-					{/if}
-				</div>
-			</div>
-			<div class="grid grid-cols-[160px_1fr] gap-y-1 text-sm">
-				<span>Unhandled applications:</span><span>{unhandled.applications.join(', ')}</span>
-				<span>Unhandled environments:</span><span>{unhandled.environments.join(', ')}</span>
-				{#if !isNew}
-					<span>Usages:</span>
-					<span><UsagesPanel headerId={header.id} editRoute={(g) => descriptor.editRoute(g)} /></span>
-				{/if}
-			</div>
-		</div>
-
-		{#if descriptor.kind === 'configuration' && !isNew}
-			<HeaderHistoryPanel headerId={header.id} dirty={isDirty} {savedCount} onReverted={reloadAfterRevert} />
-		{/if}
-
-		{#if saveError}
-			<div class="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-sm whitespace-pre-line text-destructive">
-				{saveError}
-			</div>
-		{/if}
-
-		<div class="flex flex-col gap-4" inert={revertReloading} data-testid="editor-sections">
-			{@render toolbar()}
-
-			<Accordion.Root type="multiple" bind:value={expandedSections}>
-				{#each header.sections as section (section.id)}
-					<SectionPanel
-						{section}
+				<div
+					class="flex min-w-0 flex-col gap-3 px-3.5 py-5"
+					inert={locked}
+					data-testid="editor-sections"
+				>
+					<SectionList
+						sections={header.sections}
+						selectedId={historyOpen ? '' : (selected?.id ?? '')}
 						{descriptor}
-						{allApplications}
-						{allEnvironments}
-						encryptionForced={descriptor.capabilities.encryption &&
-							(header.isJsonEncrypted || encryptAllJson)}
-						onDuplicate={() => duplicateSection(section)}
-						onUndo={() => undoSection(section)}
-						onRefClick={descriptor.capabilities.jsonEditor ? onRefClick : undefined}
-						getNameSuggestions={descriptor.capabilities.jsonEditor ? getNameSuggestions : undefined}
-						getPathSuggestions={descriptor.capabilities.jsonEditor ? getPathSuggestions : undefined}
-						getSecretNameSuggestions={descriptor.capabilities.jsonEditor
-							? getSecretNameSuggestions
-							: undefined}
-						{extraPanels}
+						{groupOf}
+						{isChanged}
+						{tests}
+						onSelect={selectSection}
+						onAdd={addSection}
+						onReorder={() => (reorderOpen = true)}
+						onTestAll={() => tests.runAll(() => header.sections)}
 					/>
-				{/each}
-			</Accordion.Root>
+				</div>
 
-			{@render toolbar()}
-		</div>
-		<div id="editor-bottom"></div>
-	</div>
+				<div class="min-w-0 @2xl:border-l">
+					{#if historyOpen}
+						<HeaderHistoryPanel
+							headerId={header.id}
+							dirty={isDirty}
+							{revisions}
+							onClose={() => (historyOpen = false)}
+							onReverted={reloadAfterRevert}
+						/>
+					{/if}
+					<!-- Hidden under the version history, not removed: the JSON undo history stays. -->
+					<div class:hidden={historyOpen} inert={locked} data-testid="editor-section">
+						{#if selected}
+							{#key selected.id}
+								<SectionEditor
+									bind:section={() => selected, () => {}}
+									position={header.sections.indexOf(selected) + 1}
+									count={header.sections.length}
+									{descriptor}
+									allApplications={allApplications ?? []}
+									allEnvironments={allEnvironments ?? []}
+									{groupOf}
+									{encryptionForced}
+									canUndo={originalSections.has(selected.id) && isChanged(selected)}
+									showHistory={descriptor.capabilities.history && !isNew}
+									{savedCount}
+									{tests}
+									bind:tab={sectionTab}
+									onUndo={() => undoSection(selected)}
+									onDuplicate={() => duplicateSection(selected)}
+									onToggleDelete={() => (selected.deleted = !selected.deleted)}
+									{onRefClick}
+									{getNameSuggestions}
+									{getPathSuggestions}
+									{getSecretNameSuggestions}
+								/>
+							{/key}
+						{:else}
+							<div class="flex flex-col items-start gap-3 px-4 py-6 md:px-6">
+								<p>This {entityLabel} has no sections.</p>
+								<Button variant="outline" onclick={addSection}>Add section</Button>
+							</div>
+						{/if}
+					</div>
+				</div>
 
-	<DeleteDialog
-		bind:open={deleteOpen}
-		entityLabel={descriptor.labels.singular}
-		allowPermanent={descriptor.kind === 'configuration'}
-		onConfirm={confirmDelete}
-	/>
-	<DuplicateNameDialog bind:open={duplicateOpen} initialName={`${header.name} COPY`} onConfirm={duplicateHeader} />
-	<ReorderDialog
-		bind:open={reorderOpen}
-		items={header.sections
-			.filter((s) => !s.deleted)
-			.map((s) => ({
+				<div
+					class="flex min-w-0 flex-col gap-6 border-t px-4 py-5 @2xl:col-span-2 @4xl:col-span-1 @4xl:border-t-0 @4xl:border-l"
+				>
+					<HeaderDetails
+						bind:header
+						{descriptor}
+						{isNew}
+						{locked}
+						{nameError}
+						savedName={tracker.baseline?.name ?? ''}
+						encryptionForced={encryptAllJson}
+						onEncryptionChange={applyEncryptionCascade}
+						uncoveredApplications={allApplications &&
+							uncovered(allApplications, header.sections, 'applications')}
+						uncoveredEnvironments={allEnvironments &&
+							uncovered(allEnvironments, header.sections, 'environments')}
+						{revisions}
+						{historyOpen}
+						onToggleHistory={() => (historyOpen = !historyOpen)}
+					/>
+				</div>
+			</div>
+
+		<DeleteDialog
+			bind:open={deleteOpen}
+			entityLabel={descriptor.labels.singular}
+			allowPermanent={descriptor.kind === 'configuration'}
+			onConfirm={confirmDelete}
+		/>
+		<DuplicateNameDialog bind:open={duplicateOpen} initialName={`${header.name} COPY`} onConfirm={duplicateHeader} />
+		<ReorderDialog
+			bind:open={reorderOpen}
+			items={activeSections.map((s) => ({
 				id: s.id,
 				label:
 					`${s.environments.map((e) => e.name).join(', ') || '—'} / ` +
 					`${s.applications.map((a) => a.name).join(', ') || '—'}`
 			}))}
-		onConfirm={applyReorder}
-	/>
-	<ConfirmDialog
-		bind:open={leaveOpen}
-		title="Unsaved changes"
-		message="You have unsaved changes. Leave the page and lose them?"
-		confirmLabel="Leave"
-		onConfirm={confirmLeave}
-	/>
-{/await}
+			onConfirm={applyReorder}
+		/>
+		<ConfirmDialog
+			bind:open={leaveOpen}
+			title="Unsaved changes"
+			message="You have unsaved changes. Leave the page and lose them?"
+			confirmLabel="Leave"
+			onConfirm={confirmLeave}
+		/>
+			<ConfirmDialog
+				bind:open={discardOpen}
+				title="Discard changes"
+				message={`Go back to the last saved ${entityLabel}? All unsaved changes are lost.`}
+				confirmLabel="Discard"
+				onConfirm={discard}
+			/>
+		{/if}
+	{/await}
+</div>
