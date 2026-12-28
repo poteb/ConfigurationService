@@ -80,6 +80,9 @@ Progress:
 - Human PR review, 2026-12-28, Paw: "Fix Duplicate first. I fix the copy of deleted sections in this PR, then you review it". Done by the main session: a duplicate of a header leaves out the sections that are marked as deleted. The bug was also on `main`. The unit test failed before the fix. After it: 153 vitest and 108 e2e tests passed, type check 0 errors. No server code changed. The PR waits for the review again.
 - TeamCity gate at a8b47f8: Build Admin Client Svelte #120 green. Admin Api #115 (e7fa750) stands, because no server code changed after it.
 - Human PR review, 2026-12-28, Paw: "Approve PR" (for the test deploy; no merge, no prod deploy).
+- Shared step 5, 2026-12-28: Paw ran script 25 on the test database. Admin Api 0.1.0.115 and then Admin Client 0.1.0.120 deployed to Test02, both successful.
+- Shared step 6 (AI test, Test02, dark mode), 2026-12-28: header actions, counts with the list, and usages without a click pass on the real configuration `ApiUrls` (nothing saved). On a temporary configuration: a deleted section stays away after save and reload, and a section keeps its own encryption flag after a save. The temporary configuration is soft-deleted.
+- Shared step 6, open: the environment colors (every group is None until Paw sets the groups) and light mode.
 
 Workflow feedback:
 - `df-feature`, `df-add-docket` and `review-guide.md` still name Fable and Sol. Paw replaced them permanently by Opus and Astra on 2026-12-28. Proposed change: update the names.
@@ -87,4 +90,4 @@ Workflow feedback:
 
 ## Questions
 
-- Shared step 5 (test deploy): waits for Paw to run `25_AlterEnvironments_AddColorGroup.sql` on the test database. Then the main session deploys the Admin API and the Admin WebClient to test.
+- Shared step 6 (AI test): Paw sets the color groups on the Environments page of the test site. Then the main session checks the colors in light and dark mode.
