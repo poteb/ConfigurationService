@@ -560,6 +560,15 @@ test.describe('lists', () => {
 		await expect(barAlert(page)).toContainText('Could not load the applications');
 	});
 
+	test('an empty answer for the environments is an error too', async ({ page }) => {
+		await page.route('**/localhost:34246/Environments', (route) =>
+			route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } })
+		);
+		await page.goto('/');
+		await expect(page.getByRole('cell', { name: 'MessageBroker' })).toBeVisible();
+		await expect(barAlert(page)).toContainText('Could not load the environments');
+	});
+
 	test('a configuration without a name still has its link', async ({ page }) => {
 		fixtures.configurations[0].name = ' ';
 		await page.goto('/');
@@ -650,6 +659,38 @@ test.describe('Users', () => {
 		await page.getByLabel('Role: ben').selectOption('User');
 		await expect(page.getByText('ben is now User')).toBeVisible();
 		expect(fixtures.writes.map((w) => (w.body as { role: string }).role)).toEqual(['Admin', 'User']);
+	});
+
+	test('a reload that ends during a role change does not hide the new role', async ({ page }) => {
+		const gate = () => {
+			let open!: () => void;
+			return { closed: new Promise<void>((resolve) => (open = resolve)), open: () => open() };
+		};
+		const firstReload = gate();
+		const secondWrite = gate();
+		let reloads = 0;
+		await page.route('**/localhost:34246/api/users', async (route) => {
+			if (route.request().method() !== 'GET') return route.fallback();
+			if (++reloads === 1) await firstReload.closed;
+			else fixtures.failing.add('GET /api/users');
+			await route.fallback();
+		});
+		await page.getByLabel('Role: ben').selectOption('Admin');
+		await expect(page.getByText('ben is now Admin')).toBeVisible();
+		await page.route('**/api/users/ben/role', async (route) => {
+			if (route.request().method() === 'PUT') await secondWrite.closed;
+			await route.fallback();
+		});
+		await page.getByLabel('Role: ben').selectOption('User');
+		const answered = page.waitForResponse('**/localhost:34246/api/users');
+		firstReload.open();
+		await answered;
+		// The reload has the role from before the second change.
+		await expect(page.getByTestId('page-content').locator('..')).toHaveAttribute('aria-busy', 'false');
+		secondWrite.open();
+		await expect(page.getByText('ben is now User')).toBeVisible();
+		await expect(barAlert(page)).toBeVisible();
+		await expect(page.getByLabel('Role: ben')).toHaveValue('User');
 	});
 
 	test('invite, reset link, and a revoke that asks first', async ({ page }) => {

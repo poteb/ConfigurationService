@@ -67,13 +67,16 @@
 		if (!(await pageState.run(list, (value) => void (headers = value)))) return;
 		const [appsResult, envsResult] = await others;
 		const missing: string[] = [];
-		if (appsResult.ok) applications = namesOf(appsResult.value?.applications);
-		else missing.push(`Could not load the applications. ${appsResult.error.message}`);
-		if (envsResult.ok) {
-			const items = envsResult.value?.environments ?? [];
+		const reason = (result: typeof appsResult | typeof envsResult) =>
+			result.ok ? 'The Admin API sent an empty answer.' : result.error.message;
+		if (appsResult.ok && appsResult.value?.applications)
+			applications = namesOf(appsResult.value.applications);
+		else missing.push(`Could not load the applications. ${reason(appsResult)}`);
+		if (envsResult.ok && envsResult.value?.environments) {
+			const items = envsResult.value.environments;
 			environments = namesOf(items);
 			groups = new Map(items.map((e) => [e.id ?? '', toColorGroup(e.colorGroup)]));
-		} else missing.push(`Could not load the environments and their colors. ${envsResult.error.message}`);
+		} else missing.push(`Could not load the environments and their colors. ${reason(envsResult)}`);
 		pageState.error = missing.join('\n');
 	}
 	void load();

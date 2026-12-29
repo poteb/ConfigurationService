@@ -36,6 +36,8 @@ describe('rowProblem', () => {
 		const rows = [row('1', 'Caf\u00e9'), row('2', 'CAFE\u0301'), row('3', '\u200b')];
 		expect(rowProblem(rows[1], rows, undefined)).toBe('This name already exists');
 		expect(rowProblem(rows[2], rows, undefined)).toBe('Enter a name');
+		const sigma = [row('1', 'Test\u03c3'), row('2', 'Test\u03c2')];
+		expect(rowProblem(sigma[1], sigma, undefined)).toBe('This name already exists');
 	});
 
 	it('an old duplicate and an old empty name do not block', () => {

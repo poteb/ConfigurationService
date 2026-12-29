@@ -12,7 +12,8 @@ const comparable = (name: string | undefined) =>
 		.replace(/\p{Default_Ignorable_Code_Point}/gu, '')
 		.normalize('NFC')
 		.trim()
-		.toLowerCase();
+		// Upper case: the two small forms of the Greek sigma are one letter.
+		.toUpperCase();
 
 export type RowState = 'new' | 'changed' | 'deleted' | 'same';
 

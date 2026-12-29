@@ -113,10 +113,10 @@
 		if (!result.ok) {
 			toast.error(result.error.message);
 			// The stored role did not change, so the page does not set the select back by itself.
-			select.value = user.role;
+			select.value = users.find((u) => u.id === user.id)?.role ?? user.role;
 		} else {
-			// Now, and not only by the reload, which can fail.
-			user.role = role;
+			// Now, and not only by the reload, which can fail. By id: a reload during the call replaces the rows.
+			for (const row of users) if (row.id === user.id) row.role = role;
 			toast.success(`${user.username} is now ${role}`);
 		}
 		await reload();

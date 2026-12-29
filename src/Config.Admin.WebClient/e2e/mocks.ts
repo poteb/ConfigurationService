@@ -552,8 +552,11 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			const at = list.findIndex((item) => item.id === id);
 			if (sent && fixtures.checkNames && list[at]?.name !== sent.name) {
 				sent.name = sent.name.trim();
-				if (sent.name === '') return json({ errors: ['The name must not be empty.'] }, 400);
-				const same = (name: string) => name.trim().toLowerCase() === sent.name.toLowerCase();
+				// As StringComparison.InvariantCultureIgnoreCase, as far as JavaScript can.
+				const comparable = (name: string) =>
+					name.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFC').trim().toUpperCase();
+				if (comparable(sent.name) === '') return json({ errors: ['The name must not be empty.'] }, 400);
+				const same = (name: string) => comparable(name) === comparable(sent.name);
 				const other = list.find((item) => item.id !== id && same(item.name));
 				const entity = path === '/Applications' ? 'An application' : 'An environment';
 				if (other) return json({ errors: [`${entity} named "${other.name}" already exists.`] }, 409);
