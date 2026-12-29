@@ -72,6 +72,7 @@ ORDER BY [Kind], [CompareName], [Id];
   - Astra: should-fix, rejected: a strict read in the File provider. One damaged file would then block every save; this provider is legacy, and the plan accepts that its check is not safe.
   - Astra: should-fix, rejected: other normalization in the duplicate query. An inner tab can only give a row too many, and the baseline has no rows. The proof compares the same query before and after the deploy.
 - After the fixes (e6256fa): 1006 unit tests green, TeamCity Build Admin Api (pote) 110810 green, Astra check of the fix diff: no findings.
+- Human review of the PR (shared step 4): approved by Paw, 2026-12-29 ("Approve the PR").
 
 ## Questions
-Shared step 4, human review of the PR: does Paw approve https://github.com/poteb/ConfigurationService/pull/241? After that: deploy to test, and run the proof there.
+Shared step 5: may the agent deploy the PR build to the test environment?
