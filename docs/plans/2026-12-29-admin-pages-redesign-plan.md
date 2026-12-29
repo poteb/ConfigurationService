@@ -3,7 +3,7 @@
 Date: 2026-12-29
 Jira: DARK-66 (Minor, light mode). Branch: `DARK-66-admin-pages-redesign` (from `main`, 19a1331).
 Docket: `Tasks/20261229-073809-admin-pages-redesign.md`.
-Preview: `docs/plans/2026-12-29-admin-pages-redesign-preview.html` (open it in a browser; removed before the PR).
+Preview: removed before the PR; it is in the history of this branch at 5993d26 (`docs/plans/2026-12-29-admin-pages-redesign-preview.html`).
 
 Paths: `web/` = `src/Config.Admin.WebClient/`, `cmp/` = `web/src/lib/components/`, `routes/` = `web/src/routes/`,
 `api/` = `src/Config.Admin.Api/`, `sql/` = `src/Config.DataProvider.SqlServer/`.
@@ -260,3 +260,16 @@ By Opus, 2026-12-29, at 7f42897: 0 blockers, 6 should-fix, 7 nitpicks. All 13 ac
 | 11 | nitpick | The rule for a failed first load names two pages only | All eight; Access tokens per tab |
 | 12 | nitpick | Follow-ups had no route | The main session asks Paw for cards |
 | 13 | nitpick | No `maxlength` on the API key name | Added |
+
+## Differences from the plan
+
+The behavior is as approved. These parts of the build are different:
+
+| Plan | Built | Why |
+|---|---|---|
+| A failed first load shows in `ErrorBanner` | It shows in the page, together with "Try again" (`LoadFailed.svelte`) | One place for the message and its button |
+| Bindable `error` prop on `NameTablePage` | The page can pass its own `page` state (`src/lib/pageState.svelte.ts`), which holds the load state and the error | All eight pages use the same state, so the rule for a failed load is in one place |
+| `nameProblem`, `statusText` in `editRows.ts` | `rowProblem` (also the empty key) in `editRows.ts`; the rows, `saved` and the status in `rows/rowTable.svelte.ts` | Applications, Environments and API keys share the logic |
+| Not in the plan | A list still shows when only the applications or environments fail to load, and the bar says it | Before, the filters were empty with no message; now the colors would be wrong too |
+| Not in the plan | A role that the server refuses goes back in the select | The table now stays during a reload, so the select kept the wrong role |
+| Not in the plan | The menu says "API keys" (before: "Api keys") | As in the preview |

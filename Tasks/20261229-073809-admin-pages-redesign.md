@@ -25,5 +25,8 @@ Progress:
 - 2026-12-29: AI plan review by Opus at 7f42897: 0 blockers, 6 should-fix, 7 nitpicks. All 13 accepted. The table is at the end of the plan.
 - Bug found by reading the code (not run): on the API keys page, a save after a failed load posts an empty list, and the server deletes all keys. Settings has the same fault. Plan, decision 5.
 - Human plan review, 2026-12-29, Paw: "Approve plan. I build all eight pages with the eight recommendations, up to an open PR". The plan, the look of the preview and the eight recommendations are approved as written.
+- Built as planned; the differences are at the end of the plan. The preview is removed; it is in the history at 5993d26.
+- The bug of decision 5 is confirmed on the old pages with the mock API: after a failed load, Save sent `keys: []` and `encryptAllJson: false`.
+- Local proof, 2026-12-29: `npm run check` 0 errors (1 old warning in `JsonEditor.svelte`), `npm test` 165 passed, `npm run build` OK, `npm run test:e2e` 179 passed (116 old + 63 new). All eight pages looked at in light and dark mode at 1440 px and 390 px with mock data, and compared with the preview.
 
 ## Questions
