@@ -535,8 +535,10 @@ test.describe('API keys', () => {
 	test('a late Copy does not replace a newer one on the clipboard', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await page.goto('/ApiKeys');
-		const answer = holdKeyAnswers();
+		const answerAlpha = holdKeyAnswers();
 		await button(rows(page).first(), 'Copy').click();
+		await expect.poll(() => fixtures.keyRequests).toEqual(['copy alpha']);
+		const answerMid = holdKeyAnswers();
 		await button(rows(page).nth(1), 'Copy').click();
 		await expect.poll(() => fixtures.keyRequests).toEqual(['copy alpha', 'copy mid']);
 		await button(rows(page).nth(1), 'Generate new').click();
@@ -544,10 +546,47 @@ test.describe('API keys', () => {
 		// At once, while the old request still runs.
 		await button(rows(page).nth(1), 'Copy').click();
 		await expect.poll(() => clipboard(page)).toBe(generated);
-		answer();
+		answerAlpha();
 		await expect(button(rows(page).first(), 'Copy')).toBeEnabled();
 		expect(await clipboard(page)).toBe(generated);
-		await expect(page.getByText('Could not copy')).toHaveCount(0);
+		answerMid();
+		// With the stored key back, Copy is off until the old request is done.
+		await button(page, 'Discard changes').click();
+		await button(page.getByRole('dialog'), 'Discard').click();
+		await expect(button(rows(page).nth(1), 'Copy')).toBeEnabled();
+		expect(await clipboard(page)).toBe(generated);
+		await expect(page.getByText('not copied')).toHaveCount(0);
+	});
+
+	test('a late Copy after a save of a new key does not give the old key', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.goto('/ApiKeys');
+		await page.evaluate(() => navigator.clipboard.writeText('before'));
+		const answer = holdKeyAnswers();
+		await button(rows(page).first(), 'Copy').click();
+		await expect.poll(() => fixtures.keyRequests).toEqual(['copy alpha']);
+		await button(rows(page).first(), 'Generate new').click();
+		await save(page).click();
+		await expect(page.getByText('API keys saved')).toBeVisible();
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+		answer();
+		await expect(page.getByText('The key was not copied: the row changed. Copy it again.')).toBeVisible();
+		expect(await clipboard(page)).toBe('before');
+	});
+
+	test('a late failure of Copy does not hide the result of a save', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		const answer = holdKeyAnswers();
+		await button(rows(page).first(), 'Copy').click();
+		await expect.poll(() => fixtures.keyRequests).toEqual(['copy alpha']);
+		await button(rows(page).first(), 'Generate new').click();
+		otherUser('alpha', 'csk_other');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 0 of 1 change.');
+		fixtures.emptyKeyAnswers = true;
+		answer();
+		await expect(page.getByText('The key was not copied: the row changed. Copy it again.')).toBeVisible();
+		await expect(barAlert(page)).toContainText('Saved 0 of 1 change.');
 	});
 
 	test('a partly refused save keeps the exact stored name of a row', async ({ page }) => {

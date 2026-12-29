@@ -20,6 +20,7 @@
 	import { isKeyChanged, isRenamed, plural, writeOrder } from '#lib/rows/editRows.js';
 	import { createRowTable, nameFieldId } from '#lib/rows/rowTable.svelte.js';
 	import { cn } from '#lib/utils.js';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	/**
@@ -44,6 +45,7 @@
 	let outdated = false;
 	/** The last click on Copy: an answer that comes after a newer click must not go to the clipboard. */
 	let copyClick = 0;
+	onDestroy(() => copyClick++);
 
 	const deleted = $derived(table.changed.filter((row) => row.isDeleted));
 	const kept = $derived(table.changed.filter((row) => !row.isDeleted));
@@ -156,14 +158,20 @@
 		return key == null || !version ? incomplete() : ok({ key, version });
 	}
 
+	/**
+	 * Whether the answer to a request for the key of a row still belongs to that row. The row can be written,
+	 * loaded again, marked for delete or have a new key since the click.
+	 */
+	function isCurrent(id: string, saved: KeyRow): boolean {
+		const now = table.rows.find((r) => r.id === id);
+		if (!now || now.isDeleted || now.key !== undefined) return false;
+		return table.savedRow(id)?.version === saved.version;
+	}
+
 	const showKey = (row: KeyRow) =>
 		whileWaiting(row, async (saved) => {
 			const result = keyOf(await showApiKey(saved.name));
-			// The row can be written, loaded again or have a new key since the click. A row that is marked
-			// for delete keeps its version: the user did not see the newer key.
-			const now = table.rows.find((r) => r.id === row.id);
-			if (saving || !now || now.isDeleted || now.key !== undefined) return;
-			if (table.savedRow(row.id)?.version !== saved.version) return;
+			if (saving || !isCurrent(row.id, saved)) return;
 			if (!result.ok) page.error = result.error.message;
 			// With the version: from here, the user edits what is stored now, not what was loaded.
 			else table.setStoredKey(row.id, result.value.key, result.value.version);
@@ -182,16 +190,18 @@
 		}
 		await whileWaiting(row, async (saved) => {
 			const request = copyApiKey(saved.name).then(keyOf);
-			let late = false;
+			let current = false;
 			const key = request.then((result) => {
-				// A newer click on Copy, or a new key on this row: the old key must not replace it.
-				late = click !== copyClick || table.rows.find((r) => r.id === row.id)?.key !== undefined;
-				if (!result.ok || late) throw new Error('nothing to copy');
+				// Else the key can be an old one, or it replaces what the user copied after it.
+				current = click === copyClick && isCurrent(row.id, saved);
+				if (!result.ok || !current) throw new Error('nothing to copy');
 				return result.value.key;
 			});
 			const [done, result] = await Promise.all([copyText(key), request]);
-			if (!result.ok) page.error = result.error.message;
-			else if (!late) copied(done);
+			if (current && !result.ok) page.error = result.error.message;
+			else if (current) copied(done);
+			// With a newer click, that one has its own message.
+			else if (click === copyClick) toast.error('The key was not copied: the row changed. Copy it again.');
 		});
 	}
 </script>
