@@ -80,6 +80,9 @@ ORDER BY [Kind], [CompareName], [Id];
   - Side effect: the page of today posts every row, so each save wrote audit rows for the unchanged rows, with Paw as the user.
 - Human test (shared step 7): passed. Paw, 2026-12-29: "It passes".
 - Correction, 2026-12-29: the earlier test totals (1003, 1006) came from three filtered runs, which drop one test (see CLAUDE.md, PR 239). The full run without a filter is green: 1007 tests.
+- Prod order (shared step 8), 2026-12-29. Asked: deploy Admin API 0.1.0.124 to Production, and merge PR 241 after the verification. Paw: "Deploy, merge after". The agent merges.
+- Deploy to prod (shared step 10), 2026-12-29 10:17: 0.1.0.124 to Production (swiisp02), task ServerTasks-486141: Success. Before: 0.1.0.122.
+- AI verification (shared step 11), read only: `GET /Applications` and `/Environments` give 401 without a login (correct), the client page gives 200. The log has no error since the deploy, only the known start warnings. The duplicate query in prod is run by Paw at step 12.
 
 ## Questions
-Shared step 8: the prod order for release 0.1.0.124, with when to merge and who merges.
+Shared step 12, human verification: does the duplicate query in the prod database give no rows, and does Paw approve production? That approval also allows the merge of PR 241.
