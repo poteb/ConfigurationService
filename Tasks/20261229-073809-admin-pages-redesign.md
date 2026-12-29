@@ -62,6 +62,11 @@ Progress:
   - API keys and Settings: change, status, Save and Discard work. Nothing was saved there, as planned.
   - Configurations: search in the URL, Reset filters and "Run tests" work. The Admin API log has no errors.
   - Not checked on the test site: light mode only by its background color, a narrow window, and writes on Users and Access tokens. The e2e tests cover them.
+- Human test (shared step 7) and prod order (step 8), 2026-12-29. Question: "What is the result of your test of the new pages on the test site?" Paw: "Passed, to prod. I deploy client 0.1.0.130 to prod, check read only, then ask about the merge". The merge comes after the human verification.
+- Deploy to prod (shared step 10), 2026-12-29: client 0.1.0.130 (ServerTasks-486143), Success. Before (rollback): 0.1.0.126. The Admin API there is 0.1.0.124, with DARK-67.
+- AI verification (shared step 11), prod, read only, 2026-12-29: pass. The check blocked every write call in its tab.
+  - All eight pages load with no error: 75 configurations, 6 secrets, 41 applications, 1 environment, 8 API keys, 11 users. The bar stays at the top at the end of the lists. No page scrolls sideways.
+  - Applications, from the end of the list: a new row shows at the top with the cursor in the name field, Save is off without a name, and Discard removes the row. Nothing was saved.
+  - The Admin API log has no errors today.
 
 ## Questions
-- Step: human test (shared step 7). Branch: `DARK-66-admin-pages-redesign`. PR: https://github.com/poteb/ConfigurationService/pull/240. Does the test on the test site pass?
