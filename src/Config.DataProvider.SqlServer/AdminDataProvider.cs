@@ -458,10 +458,14 @@ public class AdminDataProvider : IAdminDataProvider
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
         var existing = await conn.QueryFirstOrDefaultAsync<string>(
             new CommandDefinition("SELECT [Id] FROM [Environments] WHERE [Id] = @Id", new { environment.Id }, transaction, cancellationToken: cancellationToken));
+        var stored = await conn.QueryAsync<(string Id, string? Name)>(
+            new CommandDefinition("SELECT [Id], [Name] FROM [Environments]", transaction: transaction, cancellationToken: cancellationToken));
+        // Under the write lock, so two saves at the same time cannot store the same name.
+        var name = EntityNames.CheckEnvironment(existing, environment.Name, stored.ToList());
         if (existing != null)
-            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Environments] SET [Name] = @Name WHERE [Id] = @Id", new { environment.Id, environment.Name }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Environments] SET [Name] = @Name WHERE [Id] = @Id", new { environment.Id, Name = name }, transaction, cancellationToken: cancellationToken));
         else
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Environments] ([Id], [Name]) VALUES (@Id, @Name)", new { environment.Id, environment.Name }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Environments] ([Id], [Name]) VALUES (@Id, @Name)", new { environment.Id, Name = name }, transaction, cancellationToken: cancellationToken));
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -521,10 +525,14 @@ public class AdminDataProvider : IAdminDataProvider
         await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
         var existing = await conn.QueryFirstOrDefaultAsync<string>(
             new CommandDefinition("SELECT [Id] FROM [Applications] WHERE [Id] = @Id", new { application.Id }, transaction, cancellationToken: cancellationToken));
+        var stored = await conn.QueryAsync<(string Id, string? Name)>(
+            new CommandDefinition("SELECT [Id], [Name] FROM [Applications]", transaction: transaction, cancellationToken: cancellationToken));
+        // Under the write lock, so two saves at the same time cannot store the same name.
+        var name = EntityNames.CheckApplication(existing, application.Name, stored.ToList());
         if (existing != null)
-            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Applications] SET [Name] = @Name WHERE [Id] = @Id", new { application.Id, application.Name }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [Applications] SET [Name] = @Name WHERE [Id] = @Id", new { application.Id, Name = name }, transaction, cancellationToken: cancellationToken));
         else
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Applications] ([Id], [Name]) VALUES (@Id, @Name)", new { application.Id, application.Name }, transaction, cancellationToken: cancellationToken));
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [Applications] ([Id], [Name]) VALUES (@Id, @Name)", new { application.Id, Name = name }, transaction, cancellationToken: cancellationToken));
         await transaction.CommitAsync(cancellationToken);
     }
 

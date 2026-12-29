@@ -40,6 +40,8 @@ public class FileAdminDataProviderTests
         _applicationDataAccess = Substitute.For<IApplicationDataAccess>();
         _environmentDataAccess = Substitute.For<IEnvironmentDataAccess>();
         _secretDataAccess = Substitute.For<ISecretDataAccess>();
+        _applicationDataAccess.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application>());
+        _environmentDataAccess.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Environment>());
 
         _fileHandler.GetSettings(Arg.Any<CancellationToken>()).Returns("{}");
 
@@ -135,6 +137,42 @@ public class FileAdminDataProviderTests
     }
 
     [Test]
+    public async Task UpsertEnvironment_NewName_WrittenTrimmed()
+    {
+        await _sut.UpsertEnvironment(new Environment { Id = "x", Name = " Shop " }, CancellationToken.None);
+
+        await _fileHandler.Received(1).WriteEnvironmentContent("x", Arg.Is<string>(s => s.Contains("\"Name\":\"Shop\"")), Arg.Any<CancellationToken>());
+    }
+
+    [TestCase(" sHOP ", EntityNameErrorKind.Taken)]
+    [TestCase(" ", EntityNameErrorKind.Empty)]
+    public async Task UpsertEnvironment_RefusedName_NothingWritten(string name, EntityNameErrorKind kind)
+    {
+        _environmentDataAccess.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Environment> { new() { Id = "1", Name = "Shop" }, new() { Id = "2", Name = "Billing" } });
+
+        foreach (var id in new[] { "2", "new" })
+        {
+            var ex = Assert.ThrowsAsync<EntityNameException>(() => _sut.UpsertEnvironment(new Environment { Id = id, Name = name }, CancellationToken.None))!;
+            Assert.That(ex.Kind, Is.EqualTo(kind));
+        }
+
+        await _fileHandler.DidNotReceiveWithAnyArgs().WriteEnvironmentContent(default!, default!, default);
+    }
+
+    [TestCase("1", "Shop")]
+    [TestCase("2", "Shop ")]
+    [TestCase("3", "")]
+    public async Task UpsertEnvironment_UnchangedOldBadName_WrittenAsItIs(string id, string name)
+    {
+        _environmentDataAccess.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Environment>
+            { new() { Id = "1", Name = "Shop" }, new() { Id = "2", Name = "Shop " }, new() { Id = "3", Name = "" }, new() { Id = "4", Name = null! } });
+
+        await _sut.UpsertEnvironment(new Environment { Id = id, Name = name }, CancellationToken.None);
+
+        await _fileHandler.Received(1).WriteEnvironmentContent(id, Arg.Is<string>(s => s.Contains($"\"Name\":\"{name}\"")), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
     public async Task DeleteEnvironment_CallsFileHandler()
     {
         await _sut.DeleteEnvironment("env1", CancellationToken.None);
@@ -154,6 +192,42 @@ public class FileAdminDataProviderTests
         await _sut.UpsertApplication(app, CancellationToken.None);
 
         await _fileHandler.Received(1).WriteApplicationContent("app1", Arg.Is<string>(s => s.Contains("MyApp")), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task UpsertApplication_NewName_WrittenTrimmed()
+    {
+        await _sut.UpsertApplication(new Application { Id = "x", Name = " Shop " }, CancellationToken.None);
+
+        await _fileHandler.Received(1).WriteApplicationContent("x", Arg.Is<string>(s => s.Contains("\"Name\":\"Shop\"")), Arg.Any<CancellationToken>());
+    }
+
+    [TestCase(" sHOP ", EntityNameErrorKind.Taken)]
+    [TestCase(" ", EntityNameErrorKind.Empty)]
+    public async Task UpsertApplication_RefusedName_NothingWritten(string name, EntityNameErrorKind kind)
+    {
+        _applicationDataAccess.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application> { new() { Id = "1", Name = "Shop" }, new() { Id = "2", Name = "Billing" } });
+
+        foreach (var id in new[] { "2", "new" })
+        {
+            var ex = Assert.ThrowsAsync<EntityNameException>(() => _sut.UpsertApplication(new Application { Id = id, Name = name }, CancellationToken.None))!;
+            Assert.That(ex.Kind, Is.EqualTo(kind));
+        }
+
+        await _fileHandler.DidNotReceiveWithAnyArgs().WriteApplicationContent(default!, default!, default);
+    }
+
+    [TestCase("1", "Shop")]
+    [TestCase("2", "Shop ")]
+    [TestCase("3", "")]
+    public async Task UpsertApplication_UnchangedOldBadName_WrittenAsItIs(string id, string name)
+    {
+        _applicationDataAccess.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application>
+            { new() { Id = "1", Name = "Shop" }, new() { Id = "2", Name = "Shop " }, new() { Id = "3", Name = "" }, new() { Id = "4", Name = null! } });
+
+        await _sut.UpsertApplication(new Application { Id = id, Name = name }, CancellationToken.None);
+
+        await _fileHandler.Received(1).WriteApplicationContent(id, Arg.Is<string>(s => s.Contains($"\"Name\":\"{name}\"")), Arg.Any<CancellationToken>());
     }
 
     [Test]
