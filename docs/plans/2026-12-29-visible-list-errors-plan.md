@@ -26,7 +26,8 @@ Four loops catch every exception of a header and skip the header, with no log li
 | File provider: the file is not valid JSON, or holds no header | The same |
 | Cancel | Goes up |
 | Database error (timeout, lost connection) | Goes up |
-| File provider: the file cannot be read (locked, no access, deleted since the listing) | Goes up |
+| File provider: the file cannot be read (locked, no access, moved or deleted since the listing) | Goes up |
+| File provider: a file in the folder without the `.txt` extension | Not a header: not in the list, no warning |
 
 The warning has the header id only: no name, no JSON, no secret value, no exception object or text.
 
@@ -50,10 +51,13 @@ list. The dependency graph reads secrets with `GetSecretIdsAndNames`, which does
 No caller needs the skip for a database error or a cancel.
 
 Only `Config.Admin.Api` registers the two `AdminDataProvider` classes (`Program.cs:78,90`), through the
-service container, so a new `ILogger` parameter needs no change there. The only other places that
-construct them are three test files: `SqlServer/SqliteAdminDataProvider.cs`,
-`File/FileAdminDataProviderTests.cs:39`, and the users of the first one
-(`SqlServerAdminDataProviderTests.cs:37`, `Controllers/SectionHistoryEndpointTests.cs:45`).
+service container, so a new `ILogger` parameter needs no change there. The other places that
+construct them are in the test project: `File/FileAdminDataProviderTests.cs:39`, and
+`SqlServer/SqliteAdminDataProvider.cs` with its users (`SqlServer/SqlServerAdminDataProviderTests.cs:37`,
+`Controllers/SectionHistoryEndpointTests.cs:45`, the subclass in
+`Changes/ConfigurationChangeServiceTests.cs:61`, and the container in `Mcp/AdminApiFactory.cs:58`).
+`SqliteAdminDataProvider` takes an `ILogger<AdminDataProvider>` and passes it on, so the container can
+make it.
 
 ### The solution
 
@@ -84,13 +88,23 @@ In the File provider, the read of the file moves out of the `try`; the parse and
 it. `GetConfiguration(id)` and `GetSecret(id)` share the parse with the list through a private method,
 and keep their behaviour.
 
+The File provider lists every file in the folder (`FileHandler.cs:35,200`), but reads only `<id>.txt`
+(`:40,222`). A stray file (`x.bak`) gives `FileNotFoundException`, which the old loop hid. That is a
+permanent fault, so the two lists and `GetLiveHeaderIds` (`AdminDataProvider.cs:162`) use only `.txt` files.
+
+Accepted: a save in the File provider moves the old file before it writes the new one, so a list at that
+moment can fail once. Today the header is then missing with no sign.
+
 Both classes get an `ILogger<AdminDataProvider>` constructor parameter. Both projects get a reference to
 `Microsoft.Extensions.Logging.Abstractions`.
 
 ### Scope
 
 In: the four loops, their constructors, the comments that describe the skip
-(`IAdminDataProvider.cs`, `DependencyGraphController.cs:44`), and tests.
+(`IAdminDataProvider.cs`, `DependencyGraphController.cs:44`, `Changes/SnapshotLoader.cs:10`,
+`SecretDataAccess.cs:52` in the File provider, `DependencyGraphControllerTests.cs:120`), and tests. The
+check for a cancel in `DependencyGraphController` and its test stay: the File provider still hides a
+cancel in its applications and environments.
 
 Out:
 
@@ -126,15 +140,17 @@ exception. Done: the build is green and the existing tests pass.
 
 In `SqlServerAdminDataProviderTests` and `FileAdminDataProviderTests`, per list:
 
-- Undecryptable: a value of 32 zero bytes in base64, next to a good header. This fails on the old code
+- Undecryptable: a value of 32 zero bytes in base64 (a configuration section also needs
+  `IsJsonEncrypted = 1`), next to a good header. This fails on the old code
   because there is no warning.
 - Database error: drop the table with the applications of a section, so the read inside the loop fails.
   File: `IFileHandler` throws `IOException` for one file.
 - Cancel: the token is cancelled during the loop, not before it, because a token that is cancelled
   before the call also stops the old code. SqlServer: a SQLite function in a view that replaces the
-  applications table cancels the token; the next read then throws. File: `IFileHandler` cancels and throws.
+  applications table cancels the token; the next read then throws. The test
+  gets the `SqliteConnection` from a command of the wrapped connection. File: `IFileHandler` cancels and throws.
 
-File only: text that is not valid JSON is skipped with one warning.
+File only: text that is not valid JSON is skipped with one warning; a file without `.txt` is not read.
 
 Done: the tests fail on the old loops. Write the result to the docket.
 
@@ -148,3 +164,16 @@ the full `dotnet test src/Config.UnitTests/Config.UnitTests.csproj` run pass, an
 
 PR gate: the TeamCity build "Build Admin Api (pote)" (only .NET code changes). Rollback: deploy the
 previous Admin Api release; there is no data change.
+
+## AI plan review (Opus, 2026-12-29, on af33953)
+
+0 blockers, 2 should-fix, 4 nitpicks. All accepted, none rejected.
+
+| Finding | Result |
+|---|---|
+| should-fix: a stray file in the folder of the File provider breaks the list permanently | Changed: only `.txt` files. The overlap with a save is an accepted passing error |
+| should-fix: the list of places that construct the provider is incomplete | Changed |
+| nitpick: three more comments describe the old rule | Added to the scope |
+| nitpick: the plan does not say if the cancel check in the controller stays | It stays, with the reason |
+| nitpick: the SQLite cancel test needs the inner connection | Route added |
+| nitpick: the undecryptable configuration needs `IsJsonEncrypted = 1` | Added |

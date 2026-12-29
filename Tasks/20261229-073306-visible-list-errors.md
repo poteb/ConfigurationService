@@ -17,6 +17,8 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
 - Found by reading the code during DARK-63 (PR #236); not seen in production. DARK-62 (PR #237) is merged; the branch starts after it.
 - Decisions by Paw, 2026-12-29: grade Minor; rule "Only unreadable content", both providers, configurations and secrets.
 - Reviewers, permanent decision by Paw: Opus replaces Fable, and Astra replaces Sol. Plan review: Opus. PR reviews: Opus and Astra. Reviewer check 2026-12-29: the Codex CLI is signed in with ChatGPT, newest Astra id `gpt-6.3-astra`.
+- AI plan review (Opus, on af33953): 0 blockers, 2 should-fix, 4 nitpicks, all accepted. The table is in the plan.
+- Baseline on 19a1331: 936 unit tests passed. Do not split the run with `--filter`: a filtered run drops the test case with a control character in its name.
 - Plan: `docs/plans/2026-12-29-visible-list-errors-plan.md`. Branch: `DARK-65-visible-list-errors` from 19a1331.
 
 ## Questions
