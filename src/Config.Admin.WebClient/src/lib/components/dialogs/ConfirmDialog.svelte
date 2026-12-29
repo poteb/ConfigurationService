@@ -23,7 +23,7 @@
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
-			<Dialog.Description>{message}</Dialog.Description>
+			<Dialog.Description class="wrap-anywhere">{message}</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Button

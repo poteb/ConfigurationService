@@ -39,6 +39,6 @@ test('a pending rename blocks the color group', async ({ page }) => {
 });
 
 test('an unsaved environment cannot get a color group', async ({ page }) => {
-	await page.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(page.getByRole('button', { name: /^Color group:/ }).last()).toBeDisabled();
+	await page.getByRole('button', { name: 'Add environment', exact: true }).click();
+	await expect(page.getByRole('button', { name: /^Color group:/ }).first()).toBeDisabled();
 });

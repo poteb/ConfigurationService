@@ -20,6 +20,7 @@
 
 <NameTablePage
 	title="Applications"
+	entity="application"
 	{fetchAll}
 	saveOne={(row) => postApplication({ id: row.id, name: row.name })}
 	deleteOne={(id) => deleteApplication(id)}

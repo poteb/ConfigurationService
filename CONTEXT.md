@@ -16,7 +16,7 @@ Ubiquitous language for ConfigurationService. Terms here are domain concepts, no
 - **Revert** — A forward change that sets a Header's content back to the content of one earlier history entry. History is never deleted or rewritten. Avoid: rollback, undo.
 - **Unhandled application / environment** — An application or environment not covered by any active section of a header. Shown on the editor as a coverage gap.
 - **Test** — Resolving one section's JSON through the parser for one Application × Environment combination. A section's test runs all combinations; a header's test runs all its sections.
-- **Usage** — An occurrence of a configuration referencing an entity (configuration, secret, application, or environment), derived from the dependency graph. Loads by itself after the page is shown on the configuration editor and the secret editor; on demand on the Applications and Environments pages.
+- **Usage** — An occurrence of a configuration referencing an entity (configuration, secret, application, or environment), derived from the dependency graph. Loads by itself after the page is shown: on the editors as a list, on the Applications and Environments pages as a count that opens the list.
 - **API key** — The `X-API-Key` credential used by middleware clients calling the public Config API. Admin-client keys use the `csk_` prefix. Not a login mechanism for humans; the Admin API uses Sessions instead.
 
 ## Admin identity & access

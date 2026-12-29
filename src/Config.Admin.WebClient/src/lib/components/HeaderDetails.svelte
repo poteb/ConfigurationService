@@ -81,7 +81,7 @@
 	<section class="flex flex-col gap-1.5" aria-labelledby="used-by">
 		<h3 id="used-by" class="font-semibold">Used by</h3>
 		<!-- Only configurations refer to something, so the links go to the configuration editor, also for a secret. -->
-		<UsagesPanel auto headerId={header.id} refreshKey={savedName} editRoute={(g) => configurationDescriptor.editRoute(g)} />
+		<UsagesPanel headerId={header.id} refreshKey={savedName} editRoute={(g) => configurationDescriptor.editRoute(g)} />
 	</section>
 {/if}
 
