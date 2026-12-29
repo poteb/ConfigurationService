@@ -56,13 +56,7 @@
 		)
 	);
 
-	const load = () =>
-		page.run(async () => {
-			const result = await fetchAll();
-			if (!result.ok) return result.error.message;
-			table.setSaved(result.value);
-			return '';
-		});
+	const load = () => page.run(fetchAll, (rows) => table.setSaved(rows));
 
 	async function reload() {
 		// The page does not wait for the usages. A save does not need them again: the edges are by id.

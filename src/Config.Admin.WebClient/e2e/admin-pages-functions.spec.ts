@@ -118,6 +118,37 @@ test.describe('rows (Applications)', () => {
 		expect(requests()[0]).toBe('POST /Applications app-1');
 	});
 
+	for (const checkNames of [true, false])
+		test(`a chain of renames is saved from its end, ${checkNames ? 'with' : 'without'} the name rule of the server`, async ({
+			page
+		}) => {
+			fixtures.checkNames = checkNames;
+			await names(page).nth(0).fill('Beta');
+			await names(page).nth(1).fill('Gamma');
+			await names(page).nth(2).fill('Omega');
+			await save(page).click();
+			await expect(page.getByText('Applications saved')).toBeVisible();
+			await expectNames(page, ['Beta', 'Gamma', 'Omega']);
+			expect(requests()).toEqual([
+				'POST /Applications app-3',
+				'POST /Applications app-2',
+				'POST /Applications app-1'
+			]);
+		});
+
+	test('a name that another user has taken: the message of the server shows, and the row stays', async ({
+		page
+	}) => {
+		fixtures.applications.push({ id: 'app-9', name: 'Taken' });
+		await add(page, 'application', 'taken');
+		await save(page).click();
+		await expect(barAlert(page)).toHaveText('An application named "Taken" already exists.');
+		await expect(status(page)).toHaveText('1 unsaved change');
+		await names(page).first().fill('Free');
+		await save(page).click();
+		await expectNames(page, ['Alpha', 'Beta', 'Free', 'Gamma', 'Taken']);
+	});
+
 	test('rows that swap their names are not sent', async ({ page }) => {
 		await names(page).nth(0).fill('Beta');
 		await names(page).nth(1).fill('Alpha');
@@ -344,7 +375,7 @@ test.describe('API keys', () => {
 
 	test('an answer without a list is a failed load, not an empty list', async ({ page }) => {
 		await page.route('**/localhost:34246/ApiKeys', (route) =>
-			route.fulfill({ json: { apiKeys: {} }, headers: { 'Access-Control-Allow-Origin': '*' } })
+			route.fulfill({ json: { apiKeys: { keys: {} } }, headers: { 'Access-Control-Allow-Origin': '*' } })
 		);
 		await page.goto('/ApiKeys');
 		await expect(page.getByText('The Admin API sent no list of API keys.')).toBeVisible();
@@ -530,7 +561,7 @@ test.describe('lists', () => {
 	});
 
 	test('a configuration without a name still has its link', async ({ page }) => {
-		fixtures.configurations[0].name = '';
+		fixtures.configurations[0].name = ' ';
 		await page.goto('/');
 		await page.getByRole('link', { name: '(no name)' }).click();
 		await expect(page).toHaveURL(/EditConfiguration\/cfg-database/);

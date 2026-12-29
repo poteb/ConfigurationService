@@ -58,26 +58,23 @@
 
 	async function load() {
 		// The list is the page. Without the two others only the filters and the colors are missing.
+		const others = Promise.all([getApplications(), getEnvironments()]);
+		const list = async () => {
+			const headersResult = await descriptor.api.list();
+			await others;
+			return headersResult;
+		};
+		if (!(await pageState.run(list, (value) => void (headers = value)))) return;
+		const [appsResult, envsResult] = await others;
 		const missing: string[] = [];
-		const loaded = await pageState.run(async () => {
-			const [headersResult, appsResult, envsResult] = await Promise.all([
-				descriptor.api.list(),
-				getApplications(),
-				getEnvironments()
-			]);
-			if (!headersResult.ok) return headersResult.error.message;
-			headers = headersResult.value;
-			if (appsResult.ok) applications = namesOf(appsResult.value.applications);
-			else missing.push(`Could not load the applications. ${appsResult.error.message}`);
-			if (envsResult.ok) {
-				environments = namesOf(envsResult.value.environments);
-				groups = new Map(
-					(envsResult.value.environments ?? []).map((e) => [e.id ?? '', toColorGroup(e.colorGroup)])
-				);
-			} else missing.push(`Could not load the environments and their colors. ${envsResult.error.message}`);
-			return '';
-		});
-		if (loaded) pageState.error = missing.join('\n');
+		if (appsResult.ok) applications = namesOf(appsResult.value?.applications);
+		else missing.push(`Could not load the applications. ${appsResult.error.message}`);
+		if (envsResult.ok) {
+			const items = envsResult.value?.environments ?? [];
+			environments = namesOf(items);
+			groups = new Map(items.map((e) => [e.id ?? '', toColorGroup(e.colorGroup)]));
+		} else missing.push(`Could not load the environments and their colors. ${envsResult.error.message}`);
+		pageState.error = missing.join('\n');
 	}
 	void load();
 
@@ -168,7 +165,7 @@
 					<Table.Cell class="min-w-48 whitespace-normal">
 						<a
 							class="font-semibold break-all text-link underline underline-offset-3"
-							href={descriptor.editRoute(header.id)}>{header.name || '(no name)'}</a
+							href={descriptor.editRoute(header.id)}>{header.name.trim() || '(no name)'}</a
 						>
 						{#if !header.isActive}
 							<div class="mt-1 text-[13px] font-semibold text-muted-foreground">Inactive</div>

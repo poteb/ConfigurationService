@@ -95,6 +95,8 @@ export function makeFixtures() {
 		failing: new Set<string>(),
 		/** The writes to Applications, Environments, ApiKeys, Settings and api/users, in order. */
 		writes: [] as { request: string; body?: unknown }[],
+		/** The server refuses an empty or a taken name of an application or environment (DARK-67). */
+		checkNames: true,
 		/** GET Applications, in the order of the server: not sorted. */
 		applications: [APP],
 		/** GET ApiKeys, in the order of the server: not sorted. */
@@ -537,8 +539,8 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			return json({ applications: fixtures.applications });
 		if (path === '/Environments' && method === 'GET')
 			return json({ environments: fixtures.environments });
-		// As the server: an upsert by id that writes the name only and checks nothing; a delete of an
-		// unknown id is also OK.
+		// As the server: an upsert by id that writes the name only; a delete of an unknown id is also OK.
+		// The name rule is that of EntityNames.cs (DARK-67). Before DARK-67 the server checks nothing.
 		if (path === '/Applications' || path === '/Environments') {
 			const sent = method === 'POST' ? (route.request().postDataJSON() as { id: string; name: string }) : null;
 			const id = sent?.id ?? url.searchParams.get('id') ?? '';
@@ -548,6 +550,14 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			const list: { id: string; name: string }[] =
 				path === '/Applications' ? fixtures.applications : fixtures.environments;
 			const at = list.findIndex((item) => item.id === id);
+			if (sent && fixtures.checkNames && list[at]?.name !== sent.name) {
+				sent.name = sent.name.trim();
+				if (sent.name === '') return json({ errors: ['The name must not be empty.'] }, 400);
+				const same = (name: string) => name.trim().toLowerCase() === sent.name.toLowerCase();
+				const other = list.find((item) => item.id !== id && same(item.name));
+				const entity = path === '/Applications' ? 'An application' : 'An environment';
+				if (other) return json({ errors: [`${entity} named "${other.name}" already exists.`] }, 409);
+			}
 			if (!sent) {
 				if (at >= 0) list.splice(at, 1);
 			} else if (at >= 0) list[at].name = sent.name;

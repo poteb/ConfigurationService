@@ -32,6 +32,12 @@ describe('rowProblem', () => {
 		expect(rowProblem(rows[2], rows, { name: 'Old' })).toBe('This name already exists');
 	});
 
+	it('compares names as the server does', () => {
+		const rows = [row('1', 'Caf\u00e9'), row('2', 'CAFE\u0301'), row('3', '\u200b')];
+		expect(rowProblem(rows[1], rows, undefined)).toBe('This name already exists');
+		expect(rowProblem(rows[2], rows, undefined)).toBe('Enter a name');
+	});
+
 	it('an old duplicate and an old empty name do not block', () => {
 		const rows = [row('1', 'Test'), row('2', 'Test'), row('3', '')];
 		expect(rows.map((r) => rowProblem(r, rows, { name: r.name }))).toEqual(['', '', '']);
@@ -66,6 +72,7 @@ describe('writeOrder', () => {
 
 	it('a row that gives up a name goes before the row that takes it', () => {
 		expect(ids([row('new', 'a '), row('1', 'B'), row('2', 'C')])).toEqual(['2', '1', 'new']);
+		expect(ids([row('1', 'B'), row('2', 'C')])).toEqual(['2', '1']);
 		expect(ids([row('1', 'a')])).toEqual(['1']);
 	});
 

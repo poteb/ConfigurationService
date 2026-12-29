@@ -13,13 +13,10 @@
 	const dirty = $derived(encryptAllJson !== saved);
 
 	const load = () =>
-		page.run(async () => {
-			const result = await getSettings();
-			if (!result.ok) return result.error.message;
-			const value = result.value.settings?.encryptAllJson;
-			if (value === undefined) return 'The Admin API sent no settings.';
-			saved = encryptAllJson = value;
-			return '';
+		page.run(getSettings, (value) => {
+			const stored = value.settings?.encryptAllJson;
+			if (typeof stored !== 'boolean') return 'The Admin API sent no settings.';
+			saved = encryptAllJson = stored;
 		});
 	void load();
 

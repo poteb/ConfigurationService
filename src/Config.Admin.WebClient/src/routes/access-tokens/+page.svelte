@@ -75,21 +75,12 @@
 	let revokeOpen = $state(false);
 
 	const loadMine = () =>
-		minePage.run(async () => {
-			const result = await listTokens();
-			if (!result.ok) return result.error.message;
+		minePage.run(listTokens, (value) => {
 			now = new Date();
-			mine = result.value ?? [];
-			return '';
+			mine = value;
 		});
 
-	const loadAll = () =>
-		allPage.run(async () => {
-			const result = await listAllTokens();
-			if (!result.ok) return result.error.message;
-			all = result.value ?? [];
-			return '';
-		});
+	const loadAll = () => allPage.run(listAllTokens, (value) => void (all = value));
 
 	const reload = () => Promise.all([loadMine(), admin ? loadAll() : null]);
 

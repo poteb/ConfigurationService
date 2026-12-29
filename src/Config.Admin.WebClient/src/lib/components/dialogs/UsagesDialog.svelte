@@ -39,7 +39,7 @@
 					<a
 						class="break-all text-link underline underline-offset-3"
 						href={configurationDescriptor.editRoute(usage.id)}
-						onclick={() => (open = false)}>{usage.name || '(no name)'}</a
+						onclick={() => (open = false)}>{usage.name.trim() || '(no name)'}</a
 					>
 				</li>
 			{:else}

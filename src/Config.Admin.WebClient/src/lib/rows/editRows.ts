@@ -3,6 +3,17 @@ export type EditRow = { id: string; name: string; key?: string; isDeleted: boole
 /** The row as it is stored. */
 export type SavedRow = { name: string; key?: string };
 
+/**
+ * The name as the server compares it (EntityNames.cs, Parser.cs: invariant culture, no case, no outer
+ * spaces), as far as a browser can. That comparison also ignores characters that do not show.
+ */
+const comparable = (name: string | undefined) =>
+	(name ?? '')
+		.replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+		.normalize('NFC')
+		.trim()
+		.toLowerCase();
+
 export type RowState = 'new' | 'changed' | 'deleted' | 'same';
 
 /** A space at the end alone is no change; a stored name that has one can still be corrected. */
@@ -21,15 +32,15 @@ export function rowState(row: EditRow, saved: SavedRow | undefined): RowState {
 
 /**
  * Why this row blocks a save, or an empty text. Only what the user changed can block: stored data
- * can hold an old duplicate, because the server does not check the names. It takes the first match
- * without regard to case (Parser.cs), so a duplicate can resolve to the wrong one.
+ * can hold an old duplicate, and the parser then takes the first match (Parser.cs), which can be
+ * the wrong one.
  */
 export function rowProblem(row: EditRow, rows: EditRow[], saved: SavedRow | undefined): string {
 	if (row.isDeleted) return '';
 	if (isRenamed(row, saved)) {
-		const name = row.name.trim().toLowerCase();
+		const name = comparable(row.name);
 		if (name === '') return 'Enter a name';
-		if (rows.some((r) => r.id !== row.id && !r.isDeleted && r.name.trim().toLowerCase() === name))
+		if (rows.some((r) => r.id !== row.id && !r.isDeleted && comparable(r.name) === name))
 			return 'This name already exists';
 	}
 	if (row.key?.trim() === '' && rowState(row, saved) !== 'same') return 'Enter a key or generate one';
@@ -45,13 +56,12 @@ export function writeOrder<R extends EditRow>(
 	rows: R[],
 	savedRow: (id: string) => SavedRow | undefined
 ): R[] | null {
-	const normal = (name: string | undefined) => name?.trim().toLowerCase();
 	const ordered: R[] = [];
 	let waiting = rows;
 	while (waiting.length > 0) {
 		const free = waiting.filter(
 			(row) =>
-				!waiting.some((r) => r.id !== row.id && normal(savedRow(r.id)?.name) === normal(row.name))
+				!waiting.some((r) => r.id !== row.id && comparable(savedRow(r.id)?.name) === comparable(row.name))
 		);
 		if (free.length === 0) return null;
 		ordered.push(...free);

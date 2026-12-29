@@ -60,12 +60,9 @@
 	);
 
 	const reload = () =>
-		page.run(async () => {
-			const result = await getUsers();
-			if (!result.ok) return result.error.message;
-			users = result.value.users ?? [];
-			invites = result.value.invites ?? [];
-			return '';
+		page.run(getUsers, (value) => {
+			users = value.users ?? [];
+			invites = value.invites ?? [];
 		});
 	void reload();
 

@@ -29,14 +29,11 @@
 	const deleted = $derived(table.changed.filter((row) => row.isDeleted));
 
 	const load = () =>
-		page.run(async () => {
-			const result = await getApiKeys();
-			if (!result.ok) return result.error.message;
+		page.run(getApiKeys, (value) => {
 			// Not as an empty list: a save would then delete the keys that are stored.
-			const keys = result.value.apiKeys?.keys;
-			if (!keys) return 'The Admin API sent no list of API keys.';
+			const keys = value.apiKeys?.keys;
+			if (!Array.isArray(keys)) return 'The Admin API sent no list of API keys.';
 			table.setSaved(keys.map((k) => newRow(k.name ?? '', k.key ?? '')));
-			return '';
 		});
 	void load();
 

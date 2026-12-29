@@ -46,4 +46,7 @@ Progress:
 | 11 | nitpick (Opus) | The delete dialog does not say that the usages are not known | It says so; test |
 | 12 | nitpick (Opus) | Lists: only one of two load errors shows | Both show; test |
 
+- Second review by Astra, of the fixes (af70ea9): 1 blocker, 3 should-fix, all accepted. Blocker: an old answer of a reload could replace a newer one on Users; now the answer of an older load is dropped, on all eight pages (unit test). Should-fix: names with accents in two forms compare as equal; an empty 200/204 answer and a `keys` that is not a list are failed loads; a name of only spaces shows "(no name)".
+- DARK-67 (PR #241, not merged) makes the server refuse an empty or taken name. The page works with the server before and after it: deletes first, then a row that gives up a name before the row that takes it, so a chain A to B, B to C saves in one go. A swap (A to B, B to A) is not sent; the bar says what to do. This was the simpler choice. The message of the server shows in the bar. The mock has the 400 and the 409, with a switch for the old server; tests for the chain (both servers) and for a refusal.
+
 ## Questions
