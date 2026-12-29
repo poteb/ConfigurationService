@@ -3,7 +3,7 @@
 Date: 2026-12-29
 Jira: DARK-68 (Minor, light mode). Branch: `DARK-68-api-keys-per-key` (from `origin/main`, e581f4c).
 Docket: `Tasks/20261229-094704-api-keys-per-key.md`.
-Waits for the review by Paw.
+Approved by Paw, 2026-12-29.
 
 Paths: `api/` = `src/Config.Admin.Api/`, `sql/` = `src/Config.DataProvider.SqlServer/`,
 `ifc/` = `src/Config.DataProvider.Interfaces/`, `web/` = `src/Config.Admin.WebClient/`.
