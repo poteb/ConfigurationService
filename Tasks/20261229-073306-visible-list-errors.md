@@ -40,9 +40,13 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
   - Not done: the secret list. MCP has no call that uses `GetAllSecretHeaders`, and the admin site needs a sign-in.
   - Not possible there (see `## Proof`): the database error, the cancel and the undecryptable header. Unit tests cover them.
 - Human test (shared step 7), Test02, 2026-12-29. Question: "Do the secrets and configurations pages load for you on Test02?" Paw: "Both load". The log after that has no error and no skip warning.
+- Prod order (shared step 8), 2026-12-29. Paw: "Deploy to Production", and for the merge "After prod check, you" (the agent merges after the human verification).
+- Deploy to prod (shared step 10), 2026-12-29: Admin API 0.1.0.122 (ServerTasks-486138), Success. For a rollback: 0.1.0.120.
+- AI verification (shared step 11), prod, 2026-12-29, read only: the API starts and answers (401 without a sign-in, as expected), and the log has no new error. Not done: the two list pages, because they need a sign-in.
+- Found, not part of this docket: section c46f5d0b-46f6-4411-9b04-439eeeceb823 of configuration cc90e62c-ecb9-426c-806e-a6693a4aa86b in prod is not valid JSON (warning of DARK-62 in the log, before this deploy).
 
 Workflow feedback:
 - Local test run: `dotnet test --filter` drops the test case with a control character in its name (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Proposed change: say this in `CLAUDE.md`, *Testing*.
 
 ## Questions
-- Shared step 8, prod order: may the agent deploy Admin API 0.1.0.122 to prod, and when is the merge (before the deploy, or after the human verification) and by whom?
+- Shared step 12, human verification: do both list pages load in prod, and may the agent merge PR #238?
