@@ -33,9 +33,10 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
 
 - After the fixes: full run 952 passed, 0 failed.
 - TeamCity gate: Build Admin Api #122 green on 24878be, the last commit with code.
+- Human PR review (shared step 4), 2026-12-29. Question: "Do you approve PR 238 (DARK-65)?" Paw: "Approve".
 
 Workflow feedback:
 - Local test run: `dotnet test --filter` drops the test case with a control character in its name (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Proposed change: say this in `CLAUDE.md`, *Testing*.
 
 ## Questions
-- Shared step 4, human PR review: do you approve PR #238 (branch `DARK-65-visible-list-errors`)? No merge and no deploy before your answer.
+- Shared step 5: may the agent deploy build #122 of the Admin Api to the test environment? No merge and no prod before a separate order.
