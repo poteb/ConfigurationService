@@ -91,8 +91,16 @@ export function makeFixtures() {
 		otherUsersTokens: [] as MockAdminToken[],
 		/** Token values the mock API has returned, in order. */
 		issuedTokenValues: [] as string[],
-		/** GET Applications. */
+		/** Requests that fail with a 500, as "GET /ApiKeys" or, for one row, "POST /Environments env-1". */
+		failing: new Set<string>(),
+		/** The writes to Applications, Environments, ApiKeys, Settings and api/users, in order. */
+		writes: [] as { request: string; body?: unknown }[],
+		/** The server refuses an empty or a taken name of an application or environment (DARK-67). */
+		checkNames: true,
+		/** GET Applications, in the order of the server: not sorted. */
 		applications: [APP],
+		/** GET ApiKeys, in the order of the server: not sorted. */
+		apiKeys: [{ name: 'dev', key: 'csk_test' }] as MockApiKey[],
 		/** GET DependencyGraph: who references whom. */
 		dependencyEdges: [] as MockEdge[],
 		/** When set, GET DependencyGraph fails. */
@@ -127,6 +135,8 @@ export function makeFixtures() {
 		sectionHistory: [] as MockSectionHistoryEntry[]
 	};
 }
+
+export type MockApiKey = { name: string; key: string };
 
 export type MockUser = {
 	id: string;
@@ -321,6 +331,8 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			});
 		}
 
+		if (fixtures.failing.has(`${method} ${path}`)) return json({ detail: 'failed' }, 500);
+
 		// Auth endpoints
 		if (path === '/api/auth/provider')
 			return json({ type: 'local', mcpEnabled: fixtures.mcpEnabled });
@@ -399,6 +411,68 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			return json(sessionResponse(body.username, 'Admin', false));
 		}
 		if (path === '/api/users' && method === 'GET') return json(fixtures.users);
+		// As UsersController.cs: the rules, and the order by name.
+		if (path.startsWith('/api/users/')) {
+			const { users, invites } = fixtures.users;
+			const refuse = (message: string) => json({ errors: [message] }, 400);
+			const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+			const body = route.request().postDataJSON() as { username: string; role: string } | null;
+			fixtures.writes.push({ request: `${method} ${path}${url.search}`, body: body ?? undefined });
+			const validRole = body?.role === 'Admin' || body?.role === 'User';
+			const link = () => json({ token: 'link-token', expiresUtc: daysFromNow(7) });
+			if (path === '/api/users/invites' && method === 'POST' && body) {
+				if (!validRole) return refuse('Role must be Admin or User.');
+				const existing = users.find((u) => same(u.username, body.username));
+				if (existing)
+					return refuse(
+						existing.deleted
+							? 'That username belongs to a deleted user. Restore it instead.'
+							: 'That username is already taken.'
+					);
+				fixtures.users.invites = [
+					...invites.filter((i) => !same(i.username, body.username)),
+					{ username: body.username, role: body.role, createdBy: 'anna', expiresUtc: daysFromNow(7) }
+				].toSorted((a, b) => a.username.localeCompare(b.username));
+				return link();
+			}
+			const parts = path.split('/').slice(3).map(decodeURIComponent);
+			if (parts[0] === 'invites' && method === 'DELETE') {
+				fixtures.users.invites = invites.filter((i) => !same(i.username, parts[1]));
+				return json({});
+			}
+			const user = users.find((u) => same(u.username, parts[0]));
+			const lastAdmin =
+				user?.role === 'Admin' &&
+				users.filter((u) => u.role === 'Admin' && !u.deleted).length === 1;
+			if (parts[1] === 'restore' && method === 'POST') {
+				if (!user?.deleted) return refuse('No deleted user with that username.');
+				user.deleted = false;
+				return json({});
+			}
+			const isReset = parts[1] === 'reset' && method === 'POST';
+			if (isReset || (parts[1] === 'role' && method === 'PUT')) {
+				if (!isReset && !validRole) return refuse('Role must be Admin or User.');
+				if (!user || user.deleted || user.isGuest) return refuse('No active user with that username.');
+				if (isReset) return link();
+				if (lastAdmin && body?.role !== 'Admin') return refuse('Cannot demote the last admin.');
+				user.role = body?.role ?? user.role;
+				return json({});
+			}
+			if (parts.length === 1 && method === 'DELETE') {
+				if (!user || user.isGuest) return refuse('No user with that username.');
+				if (url.searchParams.get('permanent') === 'true') {
+					if (!user.deleted)
+						return refuse('Only an already deleted user can be permanently deleted.');
+					fixtures.users.users = users.filter((u) => u !== user);
+					return json({});
+				}
+				if (same(user.username, 'anna')) return refuse('You cannot delete yourself.');
+				if (user.deleted) return refuse('The user is already deleted.');
+				if (lastAdmin) return refuse('Cannot delete the last admin.');
+				user.deleted = true;
+				return json({});
+			}
+		}
 
 		if (path === '/Configurations' && method === 'GET')
 			return json({ configurations: fixtures.configurations });
@@ -461,10 +535,40 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			return found ? json({ secret: found }) : json({}, 404);
 		}
 
-		if (path === '/Applications') return json({ applications: fixtures.applications });
+		if (path === '/Applications' && method === 'GET')
+			return json({ applications: fixtures.applications });
 		if (path === '/Environments' && method === 'GET')
 			return json({ environments: fixtures.environments });
-		if (path === '/Environments') return json({});
+		// As the server: an upsert by id that writes the name only; a delete of an unknown id is also OK.
+		// The name rule is that of EntityNames.cs (DARK-67). Before DARK-67 the server checks nothing.
+		if (path === '/Applications' || path === '/Environments') {
+			const sent = method === 'POST' ? (route.request().postDataJSON() as { id: string; name: string }) : null;
+			const id = sent?.id ?? url.searchParams.get('id') ?? '';
+			const request = `${method} ${path} ${id}`;
+			if (fixtures.failing.has(request)) return json({ detail: 'failed' }, 500);
+			fixtures.writes.push({ request, body: sent ?? undefined });
+			const list: { id: string; name: string }[] =
+				path === '/Applications' ? fixtures.applications : fixtures.environments;
+			const at = list.findIndex((item) => item.id === id);
+			if (sent && fixtures.checkNames && list[at]?.name !== sent.name) {
+				sent.name = sent.name.trim();
+				// As StringComparison.InvariantCultureIgnoreCase, as far as JavaScript can.
+				const comparable = (name: string) =>
+					name.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFC').trim().toUpperCase();
+				if (comparable(sent.name) === '') return json({ errors: ['The name must not be empty.'] }, 400);
+				const same = (name: string) => comparable(name) === comparable(sent.name);
+				const other = list.find((item) => item.id !== id && same(item.name));
+				const entity = path === '/Applications' ? 'An application' : 'An environment';
+				if (other) return json({ errors: [`${entity} named "${other.name}" already exists.`] }, 409);
+			}
+			if (!sent) {
+				if (at >= 0) list.splice(at, 1);
+			} else if (at >= 0) list[at].name = sent.name;
+			else if (path === '/Applications') fixtures.applications.push({ id, name: sent.name });
+			else
+				fixtures.environments.push({ id, name: sent.name, agentsMayWrite: false, colorGroup: 'None' });
+			return json({});
+		}
 		const agentsMatch = /^\/Environments\/([^/]+)\/agents-may-write$/.exec(path);
 		if (agentsMatch && method === 'PUT') {
 			const body = route.request().postDataJSON() as { value: boolean };
@@ -490,10 +594,23 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 		}
 		if (path === '/Settings' && method === 'GET')
 			return json({ settings: { encryptAllJson: fixtures.encryptAllJson } });
-		if (path === '/Settings' && method === 'POST') return json({});
+		if (path === '/Settings' && method === 'POST') {
+			const body = route.request().postDataJSON() as { encryptAllJson: boolean };
+			fixtures.writes.push({ request: 'POST /Settings', body });
+			fixtures.encryptAllJson = body.encryptAllJson;
+			return json({});
+		}
 		if (path === '/ApiKeys' && method === 'GET')
-			return json({ apiKeys: { keys: [{ name: 'dev', key: 'csk_test' }] } });
-		if (path === '/ApiKeys' && method === 'POST') return json({});
+			return json({ apiKeys: { keys: fixtures.apiKeys } });
+		if (path === '/ApiKeys' && method === 'POST') {
+			// As the server: the full list is replaced in one transaction; the name is the primary key.
+			const { keys } = route.request().postDataJSON() as { keys: MockApiKey[] };
+			fixtures.writes.push({ request: 'POST /ApiKeys', body: { keys } });
+			if (new Set(keys.map((k) => k.name.trimEnd().toLowerCase())).size < keys.length)
+				return json({ detail: 'Violation of PRIMARY KEY constraint' }, 500);
+			fixtures.apiKeys = keys;
+			return json({});
+		}
 		if (path === '/DependencyGraph') {
 			fixtures.dependencyGraphRequests++;
 			if (fixtures.dependencyGraphFails) return json({ detail: 'graph failed' }, 500);

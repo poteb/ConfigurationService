@@ -2,10 +2,11 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import AdminPage from '#lib/components/AdminPage.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import ConfirmDialog from '#lib/components/dialogs/ConfirmDialog.svelte';
 	import DateTime from '#lib/components/DateTime.svelte';
 	import TokenValueDialog from '#lib/components/dialogs/TokenValueDialog.svelte';
@@ -31,15 +32,25 @@
 	import { isAdmin } from '#lib/auth/session.svelte.js';
 	import { getRuntimeConfig } from '#lib/runtime-config.js';
 	import { loadProvider, provider } from '#lib/stores/provider.svelte.js';
-	import { clearPageError, setPageError } from '#lib/stores/pageError.svelte.js';
+	import { createPageState } from '#lib/pageState.svelte.js';
 
 	const admin = isAdmin();
 	const mcpCommand = claudeMcpAddCommand(getRuntimeConfig().adminApiUrl);
 
+	// Each tab has its own load, so one that fails does not hide the other.
+	const minePage = createPageState();
+	const allPage = createPageState();
+	let writeError = $state('');
+	// A failed first load shows in its tab, all other errors in the top bar.
+	const barError = $derived(
+		[...new Set([writeError, ...[minePage, allPage].map((p) => (p.load === 'ready' ? p.error : ''))])]
+			.filter(Boolean)
+			.join('\n')
+	);
+
 	let tab = $state('mine');
 	let mine = $state<TokenInfo[]>([]);
 	let all = $state<AdminTokenInfo[]>([]);
-	let loading = $state(true);
 	let now = $state(new Date());
 
 	let valueDialog: TokenValueDialog;
@@ -63,24 +74,15 @@
 	let revokeTarget = $state<{ id: string; name: string; owner?: string } | null>(null);
 	let revokeOpen = $state(false);
 
-	async function reload() {
-		loading = true;
-		const [own, everyone] = await Promise.all([
-			listTokens(),
-			admin ? listAllTokens() : Promise.resolve(null)
-		]);
-		loading = false;
-		now = new Date();
-		if (!own.ok) {
-			setPageError(own.error.message);
-		} else {
-			mine = own.value ?? [];
-		}
-		if (everyone) {
-			if (!everyone.ok) setPageError(everyone.error.message);
-			else all = everyone.value ?? [];
-		}
-	}
+	const loadMine = () =>
+		minePage.run(listTokens, (value) => {
+			now = new Date();
+			mine = value;
+		});
+
+	const loadAll = () => allPage.run(listAllTokens, (value) => void (all = value));
+
+	const reload = () => Promise.all([loadMine(), admin ? loadAll() : null]);
 
 	// Wait for the provider: direct navigation must not call the token API when MCP is off.
 	loadProvider().then(() => {
@@ -112,7 +114,8 @@
 			return;
 		}
 		createOpen = false;
-		clearPageError();
+		writeError = '';
+		tab = 'mine';
 		valueDialog.show(`Token "${result.value.name}" created`, result.value.token);
 		await reload();
 	}
@@ -138,7 +141,7 @@
 			return;
 		}
 		regenOpen = false;
-		clearPageError();
+		writeError = '';
 		valueDialog.show(`Token "${target.name}" regenerated`, result.value.token);
 		await reload();
 	}
@@ -152,7 +155,7 @@
 		if (!revokeTarget) return;
 		const result = await revokeToken(revokeTarget.id);
 		revokeTarget = null;
-		if (!result.ok) setPageError(result.error.message);
+		writeError = result.ok ? '' : `The token was not revoked. ${result.error.message}`;
 		await reload();
 	}
 
@@ -167,25 +170,31 @@
 
 <svelte:head><title>Access tokens</title></svelte:head>
 
-<div class="space-y-6">
-	<h1 class="text-2xl font-semibold">Access tokens</h1>
+<AdminPage
+	title="Access tokens"
+	page={{ load: provider.loaded ? 'ready' : 'loading', busy: minePage.busy || allPage.busy, error: barError }}
+	onReload={reload}
+>
+	{#snippet actions()}
+		{#if provider.loaded && provider.mcpEnabled}
+			<Button size="lg" onclick={openCreate}>Create token</Button>
+		{/if}
+	{/snippet}
 
-	{#if !provider.loaded}
-		<p class="text-muted-foreground">Loading…</p>
-	{:else if !provider.mcpEnabled}
+	{#if !provider.mcpEnabled}
 		<p class="text-muted-foreground">Agent access is not enabled on this server.</p>
 	{:else}
-		<div class="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
+		<div class="mb-5 space-y-2 rounded-sm bg-muted p-4">
 			<h2 class="font-semibold">Connect an AI agent</h2>
 			<p>Create a token, then add the server to Claude Code with the token in the header:</p>
-			<pre class="overflow-x-auto rounded bg-muted p-2 font-mono text-xs"><code>{mcpCommand}</code></pre>
+			<pre class="overflow-x-auto rounded-sm font-mono text-xs"><code>{mcpCommand}</code></pre>
 			<p class="text-muted-foreground">
 				See the README:
 				<a
 					href={README_CONNECT_AGENT_URL}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="underline underline-offset-2 hover:text-foreground">Connect an AI agent</a
+					class="text-link underline underline-offset-3">Connect an AI agent</a
 				>.
 			</p>
 		</div>
@@ -199,10 +208,9 @@
 			</Tabs.List>
 
 			<Tabs.Content value="mine" class="space-y-4">
-				<div class="flex justify-end">
-					<Button onclick={openCreate}>Create token</Button>
-				</div>
-				{#if loading}
+				{#if minePage.load === 'failed'}
+					<LoadFailed message={minePage.error} onRetry={loadMine} />
+				{:else if minePage.load === 'loading'}
 					<p class="text-muted-foreground">Loading…</p>
 				{:else if mine.length === 0}
 					<p class="text-muted-foreground">You have no access tokens.</p>
@@ -220,12 +228,12 @@
 						<Table.Body>
 							{#each mine as token (token.id)}
 								<Table.Row>
-									<Table.Cell class="font-medium">{token.name}</Table.Cell>
+									<Table.Cell class="font-semibold">{token.name}</Table.Cell>
 									<Table.Cell>{token.scope}</Table.Cell>
 									<Table.Cell>
 										<DateTime value={token.expiresUtc} />
 										{#if isExpired(token.expiresUtc, now)}
-											<Badge variant="destructive" class="ml-2">Expired</Badge>
+											<span class="ml-2 font-semibold text-state-bad">Expired</span>
 										{/if}
 									</Table.Cell>
 									<Table.Cell><DateTime value={token.lastUsedUtc} empty="never" /></Table.Cell>
@@ -234,8 +242,9 @@
 											Regenerate
 										</Button>
 										<Button
-											variant="destructive"
+											variant="ghost"
 											size="sm"
+											class="text-state-bad hover:text-state-bad"
 											onclick={() => askRevoke({ id: token.id, name: token.name })}
 										>
 											Revoke
@@ -250,7 +259,9 @@
 
 			{#if admin}
 				<Tabs.Content value="all" class="space-y-4">
-					{#if loading}
+					{#if allPage.load === 'failed'}
+						<LoadFailed message={allPage.error} onRetry={loadAll} />
+					{:else if allPage.load === 'loading'}
 						<p class="text-muted-foreground">Loading…</p>
 					{:else if all.length === 0}
 						<p class="text-muted-foreground">No user has an access token.</p>
@@ -267,13 +278,14 @@
 							<Table.Body>
 								{#each all as token (token.id)}
 									<Table.Row>
-										<Table.Cell class="font-medium">{token.name}</Table.Cell>
+										<Table.Cell class="font-semibold">{token.name}</Table.Cell>
 										<Table.Cell>{token.owner}</Table.Cell>
 										<Table.Cell><DateTime value={token.lastUsedUtc} empty="never" /></Table.Cell>
 										<Table.Cell class="text-right">
 											<Button
-												variant="destructive"
+												variant="ghost"
 												size="sm"
+												class="text-state-bad hover:text-state-bad"
 												onclick={() =>
 													askRevoke({ id: token.id, name: token.name, owner: token.owner })}
 											>
@@ -289,7 +301,7 @@
 			{/if}
 		</Tabs.Root>
 	{/if}
-</div>
+</AdminPage>
 
 <Dialog.Root bind:open={createOpen}>
 	<Dialog.Content>

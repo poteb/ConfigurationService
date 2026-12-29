@@ -10,23 +10,22 @@
 	import EnvironmentChip from '#lib/components/EnvironmentChip.svelte';
 	import ConfirmDialog from '#lib/components/dialogs/ConfirmDialog.svelte';
 	import NameTablePage from '#lib/components/NameTablePage.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { COLOR_GROUPS, toColorGroup, type ColorGroup } from '#lib/environments/colorGroups.js';
-	import { clearPageError, setPageError } from '#lib/stores/pageError.svelte.js';
+	import { createPageState } from '#lib/pageState.svelte.js';
+	import { rowState } from '#lib/rows/editRows.js';
 	import { toast } from 'svelte-sonner';
 
 	const admin = isAdmin();
+	// The errors of the two saves below show in the top bar of the table page.
+	const page = createPageState();
 
 	// "Agents may write" per saved environment id. It is not part of the table's
 	// unsaved changes: an Admin toggle is saved at once through its own endpoint.
 	let agentsMayWrite = $state<Record<string, boolean>>({});
 	let pending = $state<Record<string, boolean>>({});
-	// The saved name per environment id: a row whose name differs has unsaved changes, and the
-	// toggle (which names the row in its confirm) waits until they are saved or discarded.
-	let savedNames = $state<Record<string, string>>({});
 
 	// The color group per saved environment id: saved at once too, by any user.
 	let colorGroups = $state<Record<string, ColorGroup>>({});
@@ -45,7 +44,6 @@
 		colorGroups = Object.fromEntries(
 			environments.map((e) => [e.id ?? '', toColorGroup(e.colorGroup)])
 		);
-		savedNames = Object.fromEntries(environments.map((e) => [e.id ?? '', e.name ?? '']));
 		return {
 			ok: true as const,
 			value: environments.map((e) => ({
@@ -66,12 +64,12 @@
 	}
 
 	async function save(id: string, value: boolean) {
-		clearPageError();
+		page.error = '';
 		pending[id] = true;
 		const result = await setAgentsMayWrite(id, value);
 		pending[id] = false;
 		if (!result.ok) {
-			setPageError(result.error.message);
+			page.error = result.error.message;
 			return;
 		}
 		agentsMayWrite[id] = value;
@@ -80,12 +78,12 @@
 
 	async function saveColorGroup(id: string, value: ColorGroup) {
 		if (value === colorGroups[id]) return;
-		clearPageError();
+		page.error = '';
 		colorPending[id] = true;
 		const result = await setColorGroup(id, value);
 		colorPending[id] = false;
 		if (!result.ok) {
-			setPageError(result.error.message);
+			page.error = result.error.message;
 			return;
 		}
 		colorGroups[id] = value;
@@ -97,6 +95,8 @@
 
 <NameTablePage
 	title="Environments"
+	entity="environment"
+	{page}
 	{fetchAll}
 	saveOne={(row) => postEnvironment({ id: row.id, name: row.name })}
 	deleteOne={(id) => deleteEnvironment(id)}
@@ -105,10 +105,11 @@
 		<Table.Head>Color group</Table.Head>
 		<Table.Head>Agents may write</Table.Head>
 	{/snippet}
-	{#snippet extraCell(row)}
-		{@const saved = row.id in agentsMayWrite}
+	{#snippet extraCell(row, savedName)}
+		{@const saved = savedName !== undefined}
 		{@const on = agentsMayWrite[row.id] === true}
-		{@const unsaved = saved && savedNames[row.id] !== row.name}
+		<!-- The toggle names the row in its confirm, so a rename must be saved or discarded first. -->
+		{@const unsaved = saved && rowState(row, { name: savedName }) === 'changed'}
 		<Table.Cell>
 			<div class="flex items-center gap-2" data-testid={`color-group-${row.id}`}>
 				<Select.Root
@@ -151,7 +152,7 @@
 						/>
 					</span>
 				{/if}
-				<Badge variant={on ? 'default' : 'outline'}>{on ? 'Yes' : 'No'}</Badge>
+				<span class={on ? '' : 'text-muted-foreground'}>{on ? 'Yes' : 'No'}</span>
 			</div>
 		</Table.Cell>
 	{/snippet}

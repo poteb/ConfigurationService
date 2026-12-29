@@ -17,7 +17,7 @@
 		{ href: '/secrets', label: 'Secrets', icon: LockIcon },
 		{ href: '/applications', label: 'Applications', icon: AppWindowIcon },
 		{ href: '/environments', label: 'Environments', icon: GlobeIcon },
-		{ href: '/ApiKeys', label: 'Api keys', icon: KeyRoundIcon },
+		{ href: '/ApiKeys', label: 'API keys', icon: KeyRoundIcon },
 		{ href: '/Settings', label: 'Settings', icon: SettingsIcon },
 		...(isAdmin() ? [{ href: '/users', label: 'Users', icon: UsersIcon }] : [])
 	];

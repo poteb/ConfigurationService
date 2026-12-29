@@ -1,64 +1,75 @@
 <script lang="ts">
 	import { getSettings, saveSettings } from '#lib/api/adminApi.js';
+	import AdminPage from '#lib/components/AdminPage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { clearPageError, setPageError } from '#lib/stores/pageError.svelte.js';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import SaveIcon from '@lucide/svelte/icons/save';
+	import { createPageState } from '#lib/pageState.svelte.js';
 	import { toast } from 'svelte-sonner';
 
+	const page = createPageState();
 	let encryptAllJson = $state(false);
+	let saved = $state(false);
+	let saving = $state(false);
+	const dirty = $derived(encryptAllJson !== saved);
 
-	async function load() {
-		clearPageError();
-		const result = await getSettings();
-		if (result.ok) encryptAllJson = result.value.settings?.encryptAllJson ?? false;
-		else setPageError(result.error.message);
-	}
-	const loading = load();
+	const load = () =>
+		page.run(getSettings, (value) => {
+			const stored = value.settings?.encryptAllJson;
+			if (typeof stored !== 'boolean') return 'The Admin API sent no settings.';
+			saved = encryptAllJson = stored;
+		});
+	void load();
 
 	async function save() {
+		if (!dirty || saving) return;
+		saving = true;
+		page.error = '';
 		const result = await saveSettings({ encryptAllJson });
-		if (!result.ok) {
-			setPageError('Error saving settings, please try again');
-			return;
-		}
-		clearPageError();
-		await load();
-		toast.success('Settings saved');
+		if (result.ok) {
+			saved = encryptAllJson;
+			toast.success('Settings saved');
+			await load();
+		} else page.error = `The settings were not saved. ${result.error.message}`;
+		saving = false;
 	}
 </script>
 
 <svelte:head><title>Settings</title></svelte:head>
 
-<div class="mb-4 flex items-center gap-2">
-	<h1 class="mr-4 text-xl font-semibold">Settings</h1>
-	<Tooltip.Root>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="icon" onclick={load} aria-label="Refresh">
-					<RefreshCwIcon class="size-4" />
-				</Button>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content>Load from server, will undo changes</Tooltip.Content>
-	</Tooltip.Root>
-	<Tooltip.Root>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="icon" onclick={save} aria-label="Save">
-					<SaveIcon class="size-4" />
-				</Button>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content>Save changes</Tooltip.Content>
-	</Tooltip.Root>
-</div>
+<AdminPage
+	title="Settings"
+	{page}
+	status={dirty ? 'Unsaved changes' : ''}
+	tone="warn"
+	{dirty}
+	locked={saving || page.busy}
+	showRefresh
+	onReload={load}
+	onDiscard={() => {
+		encryptAllJson = saved;
+		page.error = '';
+	}}
+>
+	{#snippet actions()}
+		<Button size="lg" disabled={!dirty} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</Button>
+	{/snippet}
 
-{#await loading then}
-	<label class="flex items-center gap-2 text-sm">
-		<Checkbox bind:checked={encryptAllJson} />
-		Encrypt all configurations
-	</label>
-{/await}
+	<div class="max-w-[680px]">
+		<label class="flex items-center gap-2 font-semibold">
+			<Checkbox bind:checked={encryptAllJson} aria-describedby="encrypt-all-help" />
+			Encrypt all configurations
+		</label>
+		<ul id="encrypt-all-help" class="mt-2 list-disc space-y-1.5 pl-[18px]">
+			<li>
+				Each configuration is encrypted in the database the next time it is saved. Configurations that
+				nobody saves, and older versions in the history, stay as they are.
+			</li>
+			<li>Applications get the same values as before.</li>
+			<li>AI agents cannot change configurations while this is on, and cannot read the encrypted ones.</li>
+			<li>
+				If you turn it off, encrypted configurations stay encrypted until you turn off their own
+				Encryption option and save them.
+			</li>
+		</ul>
+	</div>
+</AdminPage>

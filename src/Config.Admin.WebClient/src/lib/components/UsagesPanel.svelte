@@ -1,22 +1,16 @@
 <script lang="ts">
 	import { getDependencyGraph } from '#lib/api/adminApi.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { setPageError } from '#lib/stores/pageError.svelte.js';
 	import { untrack } from 'svelte';
 
-	/*
-	 * The configurations that reference an entity. `auto`: loads by itself once it is shown (the
-	 * editor). Else on a click: the Applications and Environments pages have one panel per row.
-	 */
+	/* The configurations that reference the entity of an editor. Loads by itself once it is shown. */
 	let {
 		headerId,
 		editRoute,
-		auto = false,
 		refreshKey = ''
 	}: {
 		headerId: string;
 		editRoute: (gid: string) => string;
-		auto?: boolean;
 		/** Loads again when it changes. References are by name, so the editor passes the saved name. */
 		refreshKey?: string;
 	} = $props();
@@ -33,8 +27,7 @@
 		const result = await getDependencyGraph();
 		if (mine !== request) return;
 		if (!result.ok) {
-			if (auto) failed = true;
-			else setPageError(result.error.message);
+			failed = true;
 			return;
 		}
 		usages = (result.value.edges ?? [])
@@ -50,26 +43,22 @@
 		request++;
 		loaded = false;
 		usages = [];
-		if (auto) untrack(() => void load());
+		untrack(() => void load());
 	});
 </script>
 
-{#if auto && failed}
+{#if failed}
 	<p role="alert" class="text-sm text-destructive">Could not find the usages.</p>
 	<Button variant="outline" size="sm" class="self-start" onclick={load}>Try again</Button>
-{:else if auto && !loaded}
-	<p role="status" class="text-sm text-muted-foreground">Finding usages…</p>
 {:else if !loaded}
-	<Button variant="outline" size="sm" onclick={load}>Load usages</Button>
+	<p role="status" class="text-sm text-muted-foreground">Finding usages…</p>
 {:else if usages.length === 0}
 	<span class="text-sm text-muted-foreground">No usages</span>
 {:else}
-	<span class={auto ? 'flex max-h-72 flex-col gap-1.5 overflow-y-auto' : 'flex flex-wrap gap-3'}>
+	<span class="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
 		{#each usages as usage (usage.fromId)}
 			<a
-				class={auto
-					? 'text-sm break-all text-link underline underline-offset-3'
-					: 'text-sm text-primary hover:underline'}
+				class="text-sm break-all text-link underline underline-offset-3"
 				href={editRoute(usage.fromId)}
 			>
 				{usage.fromName}

@@ -14,7 +14,7 @@ test('configurations list → open → edit → save round-trip', async ({ page 
 	await expect(page.getByRole('cell', { name: 'Database' })).toBeVisible();
 	await expect(page.getByRole('cell', { name: 'AppSettings' })).toBeVisible();
 
-	await page.getByRole('row', { name: /Database/ }).getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('row', { name: /Database/ }).getByRole('link', { name: 'Database' }).click();
 	await expect(page).toHaveURL(/EditConfiguration\/cfg-database/);
 
 	// Edit the name and save.
@@ -63,7 +63,7 @@ test('save validation errors from the API are shown', async ({ page }) => {
 test('secret round-trip', async ({ page }) => {
 	await page.goto('/secrets');
 	await expect(page.getByRole('cell', { name: 'DbPassword' })).toBeVisible();
-	await page.getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('link', { name: 'DbPassword' }).click();
 	await expect(page).toHaveURL(/EditSecret\/secret-1/);
 	await page.getByLabel('Name').fill('DbPassword2');
 	await page.getByRole('button', { name: 'Save secret' }).click();
@@ -108,9 +108,9 @@ test('unsaved-changes guard blocks navigation until confirmed', async ({ page })
 
 // Applications and Environments share NameTablePage; Api keys has its own page.
 for (const { title, url, addLabel } of [
-	{ title: 'Applications', url: '/applications', addLabel: 'Add' },
-	{ title: 'Environments', url: '/environments', addLabel: 'Add' },
-	{ title: 'Api keys', url: '/ApiKeys', addLabel: 'Add key' }
+	{ title: 'Applications', url: '/applications', addLabel: 'Add application' },
+	{ title: 'Environments', url: '/environments', addLabel: 'Add environment' },
+	{ title: 'Api keys', url: '/ApiKeys', addLabel: 'Add API key' }
 ]) {
 	test(`unsaved-changes guard blocks navigation away from ${title}`, async ({ page }) => {
 		await page.goto(url);
@@ -140,7 +140,7 @@ for (const { title, url, addLabel } of [
 		await expect(page.getByText('You have unsaved changes')).toBeHidden();
 	});
 
-	test(`${title} add button sits in the toolbar and appends a row`, async ({ page }) => {
+	test(`${title} add button sits in the toolbar and adds a row at the top`, async ({ page }) => {
 		await page.goto(url);
 		const names = page.getByPlaceholder('enter name');
 		await expect(names.first()).toBeVisible();
@@ -154,7 +154,8 @@ for (const { title, url, addLabel } of [
 
 		await addButton.click();
 		await expect(names).toHaveCount(before + 1);
-		await expect(names.last()).toHaveValue('');
+		await expect(names.first()).toHaveValue('');
+		await expect(names.first()).toBeFocused();
 	});
 }
 
