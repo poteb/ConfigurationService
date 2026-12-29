@@ -2,28 +2,29 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getApplications, getEnvironments } from '#lib/api/adminApi.js';
+	import AdminPage from '#lib/components/AdminPage.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type { EntityDescriptor } from '#lib/entities/descriptor.js';
+	import { byGroupThenName, toColorGroup, type ColorGroup } from '#lib/environments/colorGroups.js';
 	import type { Header } from '#lib/model/types.js';
-	import { setPageError, clearPageError } from '#lib/stores/pageError.svelte.js';
+	import { createPageState } from '#lib/pageState.svelte.js';
 	import { runAllHeaderTests, runHeaderTests } from '#lib/tests/testRunner.js';
-	import BanIcon from '@lucide/svelte/icons/ban';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import XIcon from '@lucide/svelte/icons/x';
 	import { onDestroy } from 'svelte';
-	import TestStatusIcon from './TestStatusIcon.svelte';
+	import EnvironmentChip from './EnvironmentChip.svelte';
+	import HeaderTestStatus from './HeaderTestStatus.svelte';
 
 	let { descriptor }: { descriptor: EntityDescriptor } = $props();
 
-	let headers = $state<Header[]>([]);
+	const MAX_CHIPS = 8;
+
+	const pageState = createPageState();
+	let headers = $state.raw<Header[]>([]);
 	let applications = $state<string[]>([]);
 	let environments = $state<string[]>([]);
+	let groups = $state.raw(new Map<string, ColorGroup>());
 	let sortAscending = $state(true);
 	const abort = new AbortController();
 	onDestroy(() => abort.abort());
@@ -49,28 +50,44 @@
 		goto(url, { replace: true, reset: false });
 	}
 
-	async function load() {
-		clearPageError();
-		const [headersResult, appsResult, envsResult] = await Promise.all([
-			descriptor.api.list(),
-			getApplications(),
-			getEnvironments()
-		]);
-		if (headersResult.ok) headers = headersResult.value;
-		else setPageError(headersResult.error.message);
-		if (appsResult.ok)
-			applications = (appsResult.value.applications ?? [])
-				.map((a) => a.name ?? '')
-				.filter(Boolean)
-				.sort();
-		if (envsResult.ok)
-			environments = (envsResult.value.environments ?? [])
-				.map((e) => e.name ?? '')
-				.filter(Boolean)
-				.sort();
-	}
+	const namesOf = (items: { name?: string | null }[] | null | undefined) =>
+		(items ?? [])
+			.map((item) => item.name ?? '')
+			.filter(Boolean)
+			.sort();
 
-	const loading = load();
+	async function load() {
+		// The list is the page. Without the two others only the filters and the colors are missing.
+		let missing = '';
+		const loaded = await pageState.run(async () => {
+			const [headersResult, appsResult, envsResult] = await Promise.all([
+				descriptor.api.list(),
+				getApplications(),
+				getEnvironments()
+			]);
+			if (!headersResult.ok) return headersResult.error.message;
+			headers = headersResult.value;
+			if (appsResult.ok) applications = namesOf(appsResult.value.applications);
+			else missing = `Could not load the applications. ${appsResult.error.message}`;
+			if (envsResult.ok) {
+				environments = namesOf(envsResult.value.environments);
+				groups = new Map(
+					(envsResult.value.environments ?? []).map((e) => [e.id ?? '', toColorGroup(e.colorGroup)])
+				);
+			} else missing = `Could not load the environments and their colors. ${envsResult.error.message}`;
+			return '';
+		});
+		if (loaded) pageState.error = missing;
+	}
+	void load();
+
+	/** The environments of all sections, each one time. */
+	function environmentsOf(header: Header) {
+		const byId = new Map(header.sections.flatMap((s) => s.environments).map((e) => [e.id, e.name]));
+		return [...byId]
+			.map(([id, name]) => ({ id, name, group: groups.get(id) ?? ('None' as const) }))
+			.toSorted(byGroupThenName);
+	}
 
 	function distinctNames(header: Header, key: 'applications' | 'environments'): string[] {
 		const names = new Set<string>();
@@ -91,105 +108,42 @@
 	);
 </script>
 
-<div class="mb-4 flex flex-wrap items-center gap-2">
-	<h1 class="mr-4 text-xl font-semibold">{descriptor.labels.plural}</h1>
-
-	<Select.Root
-		type="single"
-		value={appFilter}
-		onValueChange={(v: string) => setFilter('app', v)}
-	>
-		<Select.Trigger class="w-48">{appFilter || 'Application: all'}</Select.Trigger>
-		<Select.Content>
-			<Select.Item value=""><i>all</i></Select.Item>
-			{#each applications as name (name)}
-				<Select.Item value={name}>{name}</Select.Item>
-			{/each}
-		</Select.Content>
-	</Select.Root>
-
-	<Select.Root type="single" value={envFilter} onValueChange={(v: string) => setFilter('env', v)}>
-		<Select.Trigger class="w-48">{envFilter || 'Environment: all'}</Select.Trigger>
-		<Select.Content>
-			<Select.Item value=""><i>all</i></Select.Item>
-			{#each environments as name (name)}
-				<Select.Item value={name}>{name}</Select.Item>
-			{/each}
-		</Select.Content>
-	</Select.Root>
-
-	<Input
-		class="w-64"
-		placeholder="Search"
-		value={searchFilter}
-		oninput={(e: Event) => setFilter('search', (e.currentTarget as HTMLInputElement).value)}
-	/>
-	<Tooltip.Root>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="icon" onclick={resetFilters} aria-label="Reset">
-					<XIcon class="size-4" />
-				</Button>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content>Reset</Tooltip.Content>
-	</Tooltip.Root>
-
-	<div class="ml-auto flex gap-1">
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon"
-						href={descriptor.editRoute()}
-						aria-label="New {descriptor.labels.singular}"
-					>
-						<PlusIcon class="size-4" />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content>New {descriptor.labels.singular}</Tooltip.Content>
-		</Tooltip.Root>
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button {...props} variant="ghost" size="icon" onclick={load} aria-label="Refresh">
-						<RefreshCwIcon class="size-4" />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content>Refresh</Tooltip.Content>
-		</Tooltip.Root>
+<AdminPage
+	title={descriptor.labels.plural}
+	page={pageState}
+	status={pageState.load === 'ready' ? `${filtered.length} of ${headers.length}` : ''}
+	showRefresh
+	onReload={load}
+>
+	{#snippet actions()}
 		{#if descriptor.capabilities.tests}
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon"
-							onclick={() => runAllHeaderTests(filtered, { signal: abort.signal })}
-							aria-label="Test all"
-						>
-							<CheckIcon class="size-4" />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content>Test all</Tooltip.Content>
-			</Tooltip.Root>
+			<Button
+				size="lg"
+				variant="outline"
+				onclick={() => runAllHeaderTests(filtered, { signal: abort.signal })}>Test all</Button
+			>
 		{/if}
-	</div>
-</div>
+		<Button size="lg" href={descriptor.editRoute()}>New {descriptor.labels.singular.toLowerCase()}</Button>
+	{/snippet}
 
-{#await loading}
-	<p class="text-muted-foreground">Loading…</p>
-{:then}
+	{#snippet filters()}
+		{@render nameFilter('Application', 'app', appFilter, applications)}
+		{@render nameFilter('Environment', 'env', envFilter, environments)}
+		<Input
+			class="w-full md:w-64"
+			placeholder="Search"
+			aria-label="Search"
+			value={searchFilter}
+			oninput={(e: Event) => setFilter('search', (e.currentTarget as HTMLInputElement).value)}
+		/>
+		{#if appFilter || envFilter || searchFilter}
+			<Button variant="ghost" size="sm" onclick={resetFilters}>Reset filters</Button>
+		{/if}
+	{/snippet}
+
 	<Table.Root>
 		<Table.Header>
 			<Table.Row>
-				<Table.Head class="w-20"></Table.Head>
 				<Table.Head>
 					<button
 						type="button"
@@ -199,49 +153,76 @@
 						Name {sortAscending ? '▲' : '▼'}
 					</button>
 				</Table.Head>
-				<Table.Head>Applications</Table.Head>
 				<Table.Head>Environments</Table.Head>
-				<Table.Head class="w-10"></Table.Head>
+				<Table.Head>Applications</Table.Head>
 				{#if descriptor.capabilities.tests}
-					<Table.Head class="w-10"></Table.Head>
+					<Table.Head>Tests</Table.Head>
 				{/if}
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
 			{#each filtered as header (header.id)}
+				{@const chips = environmentsOf(header)}
+				{@const applicationNames = distinctNames(header, 'applications').join(', ')}
 				<Table.Row>
-					<Table.Cell>
-						<Button size="sm" href={descriptor.editRoute(header.id)}>Edit</Button>
-					</Table.Cell>
-					<Table.Cell>{header.name}</Table.Cell>
-					<Table.Cell class="whitespace-normal break-words text-xs text-muted-foreground">
-						{distinctNames(header, 'applications').join(', ')}
-					</Table.Cell>
-					<Table.Cell class="whitespace-normal break-words text-xs text-muted-foreground">
-						{distinctNames(header, 'environments').join(', ')}
-					</Table.Cell>
-					<Table.Cell>
+					<Table.Cell class="min-w-48 whitespace-normal">
+						<a
+							class="font-semibold break-all text-link underline underline-offset-3"
+							href={descriptor.editRoute(header.id)}>{header.name}</a
+						>
 						{#if !header.isActive}
-							<Tooltip.Root>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<span {...props}><BanIcon class="size-4 text-muted-foreground" /></span>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>Inactive</Tooltip.Content>
-							</Tooltip.Root>
+							<div class="mt-1 text-[13px] font-semibold text-muted-foreground">Inactive</div>
 						{/if}
+					</Table.Cell>
+					<Table.Cell class="min-w-64 whitespace-normal">
+						<span class="flex flex-wrap items-center gap-1">
+							{#each chips.slice(0, MAX_CHIPS) as chip (chip.id)}
+								<EnvironmentChip name={chip.name} group={chip.group} />
+							{/each}
+							{#if chips.length > MAX_CHIPS}
+								<span
+									class="text-muted-foreground"
+									title={chips.slice(MAX_CHIPS).map((c) => c.name).join(', ')}
+									>+{chips.length - MAX_CHIPS}</span
+								>
+							{/if}
+						</span>
+					</Table.Cell>
+					<Table.Cell class="min-w-56 text-[13px] whitespace-normal text-muted-foreground">
+						<span class="line-clamp-2" title={applicationNames || undefined}>{applicationNames}</span>
 					</Table.Cell>
 					{#if descriptor.capabilities.tests}
 						<Table.Cell>
-							<TestStatusIcon
+							<HeaderTestStatus
 								headerId={header.id}
 								onRun={() => runHeaderTests(header, { signal: abort.signal })}
 							/>
 						</Table.Cell>
 					{/if}
 				</Table.Row>
+			{:else}
+				<Table.Row>
+					<Table.Cell colspan={4} class="text-muted-foreground">
+						{headers.length === 0
+							? `There are no ${descriptor.labels.plural.toLowerCase()}.`
+							: `No ${descriptor.labels.plural.toLowerCase()} match the filters.`}
+					</Table.Cell>
+				</Table.Row>
 			{/each}
 		</Table.Body>
 	</Table.Root>
-{/await}
+</AdminPage>
+
+{#snippet nameFilter(label: string, key: 'app' | 'env', value: string, names: string[])}
+	<Select.Root type="single" {value} onValueChange={(v: string) => setFilter(key, v)}>
+		<Select.Trigger class="w-[calc(50%-4px)] md:w-48" aria-label={`${label}: ${value || 'all'}`}>
+			<span class="truncate">{value || `${label}: all`}</span>
+		</Select.Trigger>
+		<Select.Content>
+			<Select.Item value=""><i>all</i></Select.Item>
+			{#each names as name (name)}
+				<Select.Item value={name}>{name}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}

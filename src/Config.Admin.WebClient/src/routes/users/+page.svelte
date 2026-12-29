@@ -4,6 +4,8 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import AdminPage from '#lib/components/AdminPage.svelte';
+	import ConfirmDialog from '#lib/components/dialogs/ConfirmDialog.svelte';
 	import DateTime from '#lib/components/DateTime.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -20,12 +22,13 @@
 		type UserInfo
 	} from '#lib/api/authApi.js';
 	import { getSession } from '#lib/auth/session.svelte.js';
-	import { setPageError } from '#lib/stores/pageError.svelte.js';
+	import { createPageState } from '#lib/pageState.svelte.js';
+	import { plural } from '#lib/rows/editRows.js';
 
+	const page = createPageState();
 	let users = $state<UserInfo[]>([]);
 	let invites = $state<InviteInfo[]>([]);
 	let showDeleted = $state(false);
-	let loading = $state(true);
 
 	// Invite dialog
 	let inviteOpen = $state(false);
@@ -38,21 +41,33 @@
 	let linkTitle = $state('');
 	let linkUrl = $state('');
 
+	// The question before a delete or a revoke
+	let askOpen = $state(false);
+	let ask = $state.raw({ title: '', message: '', confirmLabel: '', onConfirm: () => {} });
+
+	function confirmFirst(question: typeof ask) {
+		ask = question;
+		askOpen = true;
+	}
+
 	const visibleUsers = $derived(showDeleted ? users : users.filter((u) => !u.deleted));
+	const quietRed = 'text-state-bad hover:text-state-bad';
 	const me = $derived(getSession()?.username?.toLowerCase());
 
-	async function reload() {
-		loading = true;
-		const result = await getUsers();
-		loading = false;
-		if (!result.ok) {
-			setPageError(result.error.message);
-			return;
-		}
-		users = result.value.users ?? [];
-		invites = result.value.invites ?? [];
-	}
-	reload();
+	const status = $derived(
+		plural(visibleUsers.length, 'user') +
+			(invites.length > 0 ? `, ${plural(invites.length, 'pending invite')}` : '')
+	);
+
+	const reload = () =>
+		page.run(async () => {
+			const result = await getUsers();
+			if (!result.ok) return result.error.message;
+			users = result.value.users ?? [];
+			invites = result.value.invites ?? [];
+			return '';
+		});
+	void reload();
 
 	function redeemUrl(token: string): string {
 		return `${location.origin}/redeem#token=${encodeURIComponent(token)}`;
@@ -94,22 +109,32 @@
 		linkOpen = true;
 	}
 
-	async function onChangeRole(user: UserInfo, role: string) {
+	async function onChangeRole(user: UserInfo, select: HTMLSelectElement) {
+		const role = select.value;
 		if (role === user.role) return;
 		const result = await changeRole(user.username, role);
 		if (!result.ok) {
 			toast.error(result.error.message);
+			// The stored role did not change, so the page does not set the select back by itself.
+			select.value = user.role;
 		} else {
 			toast.success(`${user.username} is now ${role}`);
 		}
 		await reload();
 	}
 
+	function askDelete(user: UserInfo, permanent: boolean) {
+		confirmFirst({
+			title: permanent ? 'Delete permanently' : 'Delete user',
+			message: permanent
+				? `Permanently delete ${user.username}? This frees the username and cannot be undone.`
+				: `Delete ${user.username}? The user can be restored later.`,
+			confirmLabel: permanent ? 'Delete permanently' : 'Delete',
+			onConfirm: () => onDelete(user, permanent)
+		});
+	}
+
 	async function onDelete(user: UserInfo, permanent: boolean) {
-		const question = permanent
-			? `Permanently delete ${user.username}? This frees the username and cannot be undone.`
-			: `Delete ${user.username}? The user can be restored later.`;
-		if (!confirm(question)) return;
 		const result = await deleteUser(user.username, permanent);
 		if (!result.ok) toast.error(result.error.message);
 		await reload();
@@ -122,6 +147,15 @@
 		await reload();
 	}
 
+	function askRevoke(invite: InviteInfo) {
+		confirmFirst({
+			title: 'Revoke invite',
+			message: `Revoke the invite of ${invite.username}? The invite link stops working at once.`,
+			confirmLabel: 'Revoke',
+			onConfirm: () => onRevokeInvite(invite)
+		});
+	}
+
 	async function onRevokeInvite(invite: InviteInfo) {
 		const result = await revokeInvite(invite.username);
 		if (!result.ok) toast.error(result.error.message);
@@ -131,109 +165,112 @@
 
 <svelte:head><title>Users</title></svelte:head>
 
-<div class="space-y-6">
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h1 class="text-2xl font-semibold">Users</h1>
-		<div class="flex items-center gap-4">
-			<label class="flex items-center gap-2 text-sm">
-				<Checkbox bind:checked={showDeleted} /> Show deleted
-			</label>
-			<Button onclick={() => (inviteOpen = true)}>Invite user</Button>
-		</div>
-	</div>
+<AdminPage title="Users" {page} status={page.load === 'ready' ? status : ''} onReload={reload}>
+	{#snippet actions()}
+		<label class="flex h-9 items-center gap-2 px-2 font-medium">
+			<Checkbox bind:checked={showDeleted} /> Show deleted
+		</label>
+		<Button size="lg" onclick={() => (inviteOpen = true)}>Invite user</Button>
+	{/snippet}
 
-	{#if loading}
-		<p class="text-muted-foreground">Loading…</p>
-	{:else}
-		<Table.Root>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>Username</Table.Head>
-					<Table.Head>Role</Table.Head>
-					<Table.Head>Last login</Table.Head>
-					<Table.Head>Created</Table.Head>
-					<Table.Head class="text-right">Actions</Table.Head>
+	<Table.Root>
+		<Table.Header>
+			<Table.Row>
+				<Table.Head>Username</Table.Head>
+				<Table.Head>Role</Table.Head>
+				<Table.Head>Last login</Table.Head>
+				<Table.Head>Created</Table.Head>
+				<Table.Head class="text-right">Actions</Table.Head>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
+			{#each visibleUsers as user (user.id)}
+				<Table.Row class={user.deleted ? 'text-muted-foreground' : ''}>
+					<Table.Cell>
+						<span class="font-semibold">{user.username}</span>
+						{#if user.username.toLowerCase() === me}
+							<span class="text-muted-foreground">(you)</span>
+						{/if}
+						{#if user.isGuest}<Badge variant="secondary" class="ml-2">guest</Badge>{/if}
+						{#if user.deleted}
+							<div class="mt-1 text-[13px] font-semibold text-state-bad">Deleted</div>
+						{/if}
+					</Table.Cell>
+					<Table.Cell>
+						{#if user.deleted || user.isGuest}
+							{user.role}
+						{:else}
+							<select
+								class="rounded-md border bg-background px-2 py-1 text-sm"
+								value={user.role}
+								aria-label={`Role: ${user.username}`}
+								onchange={(e) => onChangeRole(user, e.currentTarget)}
+							>
+								<option value="Admin">Admin</option>
+								<option value="User">User</option>
+							</select>
+						{/if}
+					</Table.Cell>
+					<Table.Cell><DateTime value={user.lastLoginUtc} /></Table.Cell>
+					<Table.Cell><DateTime value={user.createdUtc} /></Table.Cell>
+					<Table.Cell class="space-x-1 text-right">
+						{#if user.deleted}
+							<Button variant="outline" size="sm" class="text-foreground" onclick={() => onRestore(user)}>
+								Restore
+							</Button>
+							<Button variant="ghost" size="sm" class={quietRed} onclick={() => askDelete(user, true)}>
+								Delete permanently
+							</Button>
+						{:else if !user.isGuest}
+							<Button variant="outline" size="sm" onclick={() => onResetLink(user)}>
+								Reset link
+							</Button>
+							{#if user.username.toLowerCase() !== me}
+								<Button variant="ghost" size="sm" class={quietRed} onclick={() => askDelete(user, false)}>
+									Delete
+								</Button>
+							{/if}
+						{/if}
+					</Table.Cell>
 				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each visibleUsers as user (user.id)}
-					<Table.Row class={user.deleted ? 'opacity-60' : ''}>
-						<Table.Cell class="font-medium">
-							{user.username}
-							{#if user.isGuest}<Badge variant="secondary" class="ml-2">guest</Badge>{/if}
-							{#if user.deleted}<Badge variant="destructive" class="ml-2">deleted</Badge>{/if}
-						</Table.Cell>
-						<Table.Cell>
-							{#if user.deleted || user.isGuest}
-								{user.role}
-							{:else}
-								<select
-									class="rounded-md border bg-background px-2 py-1 text-sm"
-									value={user.role}
-									onchange={(e) => onChangeRole(user, e.currentTarget.value)}
-								>
-									<option value="Admin">Admin</option>
-									<option value="User">User</option>
-								</select>
-							{/if}
-						</Table.Cell>
-						<Table.Cell><DateTime value={user.lastLoginUtc} /></Table.Cell>
-						<Table.Cell><DateTime value={user.createdUtc} /></Table.Cell>
-						<Table.Cell class="space-x-1 text-right">
-							{#if user.deleted}
-								<Button variant="outline" size="sm" onclick={() => onRestore(user)}>Restore</Button>
-								<Button variant="destructive" size="sm" onclick={() => onDelete(user, true)}>
-									Delete permanently
-								</Button>
-							{:else if !user.isGuest}
-								<Button variant="outline" size="sm" onclick={() => onResetLink(user)}>
-									Reset link
-								</Button>
-								{#if user.username.toLowerCase() !== me}
-									<Button variant="destructive" size="sm" onclick={() => onDelete(user, false)}>
-										Delete
-									</Button>
-								{/if}
-							{/if}
-						</Table.Cell>
-					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
+			{/each}
+		</Table.Body>
+	</Table.Root>
 
-		{#if invites.length > 0}
-			<div class="space-y-2">
-				<h2 class="text-lg font-semibold">Pending invites</h2>
-				<Table.Root>
-					<Table.Header>
+	{#if invites.length > 0}
+		<div class="mt-8 space-y-1">
+			<h2 class="text-lg font-bold">Pending invites</h2>
+			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>Username</Table.Head>
+						<Table.Head>Role</Table.Head>
+						<Table.Head>Invited by</Table.Head>
+						<Table.Head>Expires</Table.Head>
+						<Table.Head class="text-right">Actions</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each invites as invite (invite.username)}
 						<Table.Row>
-							<Table.Head>Username</Table.Head>
-							<Table.Head>Role</Table.Head>
-							<Table.Head>Invited by</Table.Head>
-							<Table.Head>Expires</Table.Head>
-							<Table.Head class="text-right">Actions</Table.Head>
+							<Table.Cell class="font-semibold">{invite.username}</Table.Cell>
+							<Table.Cell>{invite.role}</Table.Cell>
+							<Table.Cell>{invite.createdBy}</Table.Cell>
+							<Table.Cell><DateTime value={invite.expiresUtc} /></Table.Cell>
+							<Table.Cell class="text-right">
+								<Button variant="ghost" size="sm" class={quietRed} onclick={() => askRevoke(invite)}>
+									Revoke
+								</Button>
+							</Table.Cell>
 						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each invites as invite (invite.username)}
-							<Table.Row>
-								<Table.Cell class="font-medium">{invite.username}</Table.Cell>
-								<Table.Cell>{invite.role}</Table.Cell>
-								<Table.Cell>{invite.createdBy}</Table.Cell>
-								<Table.Cell><DateTime value={invite.expiresUtc} /></Table.Cell>
-								<Table.Cell class="text-right">
-									<Button variant="outline" size="sm" onclick={() => onRevokeInvite(invite)}>
-										Revoke
-									</Button>
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
-			</div>
-		{/if}
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</div>
 	{/if}
-</div>
+</AdminPage>
+
+<ConfirmDialog bind:open={askOpen} {...ask} />
 
 <Dialog.Root bind:open={inviteOpen}>
 	<Dialog.Content>
