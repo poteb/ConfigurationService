@@ -1,7 +1,7 @@
 # Unique App Env Names
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -61,6 +61,8 @@ FROM Counted
 WHERE [SameName] > 1 OR [CompareName] = N''
 ORDER BY [Kind], [CompareName], [Id];
 ```
+- Human plan review: Paw approved the plan, 2026-12-29 ("Approve the plan").
+- Proof before the PR (local), 2026-12-29: passed. The full unit test suite is green (1003 tests), with the new HTTP tests for 400 and 409 in `Mcp/EntityNameEndpointTests.cs`.
+- Parallel check on LocalDB (SQL Server, real `sp_getapplock`), 2026-12-29: 20 parallel saves of one name in other case and spaces: 1 stored, 19 refused as taken, for applications and environments.
 
 ## Questions
-Human plan review: does Paw approve `docs/plans/2026-12-29-unique-app-env-names-plan.md`? (branch `DARK-67-unique-app-env-names`)

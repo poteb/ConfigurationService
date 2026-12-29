@@ -3,6 +3,7 @@
 Date: 2026-12-29
 Jira: DARK-67 (Minor, light mode). Branch: `DARK-67-unique-app-env-names` (from `origin/main`, 1963d6d).
 Docket: `Tasks/20261229-084309-unique-app-env-names.md`.
+Approved by Paw, 2026-12-29.
 
 ## Short spec
 
