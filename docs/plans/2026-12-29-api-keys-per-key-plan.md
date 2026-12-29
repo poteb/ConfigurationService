@@ -47,6 +47,7 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
 | Change or delete: name not stored, or another version | 409 | `The API key "X" was changed or deleted after you loaded it.` |
 | Add or change: another row has the name | 409 | `An API key named "X" already exists.` |
 | New or changed name: empty / over 200 characters | 400 | `The name must not be empty.` / `The name is too long (at most 200 characters).` |
+| Change with no new name and no new key | 400 | `There is nothing to change.` (no write, no audit row) |
 | New key: empty / too long | 400 | `The key must not be empty.` / `The key is too long.` |
 | Show or copy: name not stored | 404 | `The API key "X" does not exist any more.` |
 | All other errors | 500 | A fixed text for each call, never `ex.Message` |
@@ -83,7 +84,8 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
      same database as the keys, so this costs almost no availability. The helper `AuditLogger.AuditLog` cannot be used:
      it hides a failure (`api/Helpers/AuditLogger.cs`).
    - A key that the page already has (shown, or not saved) is copied without a call, so that copy has no audit row.
-7. **No leak.** The controller sets `Cache-Control: no-store` on every answer, errors included. No log line, audit row
+7. **No leak.** A resource filter on the controller sets `Cache-Control: no-store`, so it covers every answer of the controller,
+   the automatic 400 for a bad body included. A 401, 403 or 405 does not reach it and holds no key. No log line, audit row
    or error text gets a request body, a key or a version.
 8. **Different shape of the list** (`keys` at the top, not `apiKeys.keys`), so that an old page and an old API fail
    safely. See *Deploy order*.
@@ -93,6 +95,8 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
 
 ### The page
 
+- Show, Copy, change and delete send the **stored** name and version of the row (`table.savedRow(row.id)`), never the text of
+  the name field. With an unsaved rename, the field can hold the name of another key.
 - A stored key shows as "Hidden", with **Show** and **Copy**. The field has a fixed text, not a number of dots that
   follows the length. **Show** gets the key and makes the field editable; **Hide** removes it from the page again
   (only while it is not edited). To type a key by hand: Show or Generate new first.
@@ -101,14 +105,17 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
   again and all keys are hidden.
 - **Show** also takes over the version that comes with the key: the user now edits what is stored now, not
   what was stored at the load. Copy does not.
-- An answer of Show is dropped when the row is gone, has a key already, or a save runs.
+- An answer of Show is dropped when the row is gone, has a key already, a save runs, or the stored version of the row is no
+  longer the one from the start of the call (a save that ended in between and did not reload).
 - **Clipboard.** Firefox and Safari permit a write only shortly after a click, and Safari refuses it after an awaited
-  call. So the page calls `navigator.clipboard.write([new ClipboardItem({ 'text/plain': <promise of the key> })])`
-  directly in the click; the promise does the call. MDN and WebKit document a promise as value. When `ClipboardItem` is
+  call. So the page calls `navigator.clipboard.write([new ClipboardItem({ 'text/plain': <promise> })])` directly in the click. The promise does the
+  call and gives a `Blob` (`text/plain`), which more browser versions accept than a string. MDN and WebKit document a promise as value.
+  `write` fails in the same way for a failed call and a refused clipboard, so the result of the call is kept apart. When `ClipboardItem` is
   missing: wait for the key, then `writeText`. When the clipboard refuses: "Could not copy. Use Show and copy the key by
   hand." A failed call shows the message of the server instead. HTTPS is needed today too (`crypto.randomUUID`).
-- **Save** sends only changed rows: deletes, then the others in the order of `writeOrder`, as
-  `NameTablePage.svelte`. A swap of two names is refused with the same text as there. (Today one save can do it.)
+- **Save** sends only changed rows: deletes, then rows with only a new key, then the new and renamed rows in the order of
+  `writeOrder`, as `NameTablePage.svelte`. `writeOrder` does not get the key-only rows: two old names that differ only in an outer
+  space would wait for each other, and the page would report a name swap that is not there. A swap of two names is refused with the same text as there. (Today one save can do it.)
 - **A refused row (400, 409) does not stop the save.** The other rows are independent, and a stop would hold back their
   keys. The server still refuses each follow-up that depends on the refused row (a name that is not free). Every other error
   (network, 500, 401) stops the save. The bar then says `Saved 2 of 3 changes.` and the message of each refused row.
@@ -126,7 +133,7 @@ Admin API first, then the client at once. No order loses a key; between the two,
 |---|---|---|
 | New page | Works | The list has no `keys`: failed load, no Save |
 | Old page, loaded now | The list has no `apiKeys.keys`: "The Admin API sent no list of API keys.", no Save (`web/src/routes/ApiKeys/+page.svelte:35`) | As today |
-| Old page, open since before | Save: `POST ApiKeys` gives 405, nothing is written; the edits stay on the page | As today |
+| Old page, open since before | Save fails and nothing is written; the edits stay on the page. The API gives 405, but the browser sends a preflight first and that fails, so the text is probably "Could not reach the Admin API". This is not an outage | As today |
 
 The stored data does not change, so both parts can go back to the old version. Config.Api needs no deploy. Between the
 stop of the old Admin API and the start of the new one there is one instance per environment, so no old full-list save
@@ -160,7 +167,7 @@ warnings for equal or weak keys, and a merge of two edits of one key.
 - `ifc/EntityNames.cs`: `CheckApiKey(storedName, name, storedNames)`, "An API key", with the stored name as the id, and the
   200 characters. New kind `TooLong` in `EntityNameErrorKind`; `api/Helpers/EntityNameResults.cs` gives 400 for each kind
   other than `Taken`, so it needs no change.
-- `ifc/ApiKeyException.cs`: kinds `Changed` (409) and `InvalidKey` (400), message for the user, never a key.
+- `ifc/ApiKeyException.cs`: kinds `Changed` (409) and `Invalid` (400: the key, or nothing to change), message for the user, never a key.
 
 Tests: the version differs for another key, another name and another encryption key; the border between name and key counts
 (`"ab"+"c"` is not `"a"+"bc"`); it is stable. `EntityNamesTests`: the API key cases.
@@ -196,13 +203,14 @@ The calls, `no-store`, fixed error texts and the audit of decision 6. Request an
 `src/Config.Admin.Api.Model/RequestResponse/`; `Model/ApiKeys.cs`, `ApiKeysResponse.ApiKeys` and `Mappers/ApiKeysMapper.cs` go away.
 
 Tests: new `Mcp/ApiKeyEndpointTests.cs` on `AdminApiFactory`: criteria 1-4, `POST /ApiKeys` gives 405, names with `/`, `%`,
-a space and an empty old name, `no-store` on 200 and on an error, and the audit row of each action. One test sends a marker
+a space and an empty old name, `no-store` on a 200, a 409 and the automatic 400, and the audit row of each action. One test sends a marker
 key through every call and refusal, and looks for the marker and its ciphertext in each answer (other than show and copy), in all
 audit rows and in the log.
 
 ### 4. Client
 
-- `npm run gen:api` against the new Admin API, run locally on a LocalDB database; stop it after. `web/src/lib/api/adminApi.ts`: the six calls.
+- Types: `src/Config.UnitTests/Mcp/OpenApiDocumentExport.cs` writes the OpenAPI document from the test host, with no database; then
+  `npx openapi-typescript <document> -o src/lib/api/generated.d.ts`. `web/src/lib/api/adminApi.ts`: the six calls.
 - `web/src/lib/clipboard.ts`: `copyText(text: string | Promise<string>)` (see *Clipboard*).
 - `web/src/lib/rows/rowTable.svelte.ts`: `setStoredKey(id, key | undefined, version?)` changes the row and its saved copy together
   (Show, Hide). `editRows.ts`: an undefined `key` already means "not known, not changed"; export `isRenamed` and `isKeyChanged`, so
@@ -212,7 +220,9 @@ audit rows and in the log.
 
 Tests: vitest for the row functions and `clipboard.ts` (a promise that fails, no `ClipboardItem`). E2e: `e2e/mocks.ts` stores per
 key with a version and refuses as the server does; the seven API key tests in `admin-pages-functions.spec.ts:332-425` move to the
-new calls; new tests for criterion 5, and a Show answer that comes after Generate new. The clipboard is read in Chromium.
+new calls; new tests for criterion 5, a Show answer that comes after Generate new or after
+a partly refused save that wrote the row, Show and Copy of a row with an unsaved rename (its own key), and a new key for both of
+two rows whose names differ only in an outer space. The clipboard is read in Chromium.
 By hand before the PR: Copy without Show in Firefox. Safari cannot be tested on Windows; say so in the PR.
 
 ### 5. Docs
@@ -228,3 +238,20 @@ By hand before the PR: Copy without Show in Firefox. Safari cannot be tested on 
   on the test site and read access to the test database; for what the agent does not have, Paw runs it.
 - **Prod**: `SELECT [Name] FROM [ApiKeys] ORDER BY [Name]` before and after the deploy. It reads names only: the old
   `GET ApiKeys` sends the keys, so it is not used for the "before" list. After the deploy: `GET ApiKeys` only, no Show.
+  This needs read access to the prod database and a login on the prod Admin API; for what the agent does not have, Paw runs it.
+
+## AI plan review (Opus, 2026-12-29)
+
+No blockers. 3 should-fix and 6 nitpicks, all accepted:
+
+| # | Severity | Finding | Change |
+|---|---|---|---|
+| 1 | should-fix | With an unsaved rename, Show or Copy can get the key of another row | The stored name and version are sent; e2e test |
+| 2 | should-fix | A late Show answer can put an old version back after a save | Dropped when the stored version changed; e2e test |
+| 3 | should-fix | `writeOrder` can report a swap for two rows with only a new key | Key-only rows go apart; e2e test |
+| 4 | nitpick | The old page gets a failed preflight, not a 405 | *Deploy order* |
+| 5 | nitpick | `no-store` in the actions does not cover the automatic 400 | Resource filter, claim limited |
+| 6 | nitpick | A change with nothing to change is not defined | 400, no audit row |
+| 7 | nitpick | A string promise and one failure for two causes | `Blob`; the result of the call is kept apart |
+| 8 | nitpick | `gen:api` needs no database | `OpenApiDocumentExport` |
+| 9 | nitpick | The prod proof names no rights | Added |
