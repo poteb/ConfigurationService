@@ -73,6 +73,11 @@ ORDER BY [Kind], [CompareName], [Id];
   - Astra: should-fix, rejected: other normalization in the duplicate query. An inner tab can only give a row too many, and the baseline has no rows. The proof compares the same query before and after the deploy.
 - After the fixes (e6256fa): 1006 unit tests green, TeamCity Build Admin Api (pote) 110810 green, Astra check of the fix diff: no findings.
 - Human review of the PR (shared step 4): approved by Paw, 2026-12-29 ("Approve the PR").
+- Deploy to test (shared step 5), 2026-12-29. Paw: "Deploy to Test02". Admin API 0.1.0.124 (TeamCity 110810, e6256fa) to Test02, task ServerTasks-486140: Success. Before: 0.1.0.122.
+- AI test (shared step 6) on Test02, 2026-12-29: proof passed. Done with the real page (https://swiist04:44323) in Paw's login, one new row for each case:
+  - Applications: 47 unchanged rows 200; empty name 400 "The name must not be empty."; " wEBfRAGT " 409 `An application named "WebFragt" already exists.`; the same 47 names after a reload.
+  - Environments: 11 unchanged rows 200; empty name 400; " tEST02 " 409 `An environment named "Test02" already exists.`; the same 11 rows, groups and "Agents may write" values after a reload.
+  - Side effect: the page of today posts every row, so each save wrote audit rows for the unchanged rows, with Paw as the user.
 
 ## Questions
-Shared step 5: may the agent deploy the PR build to the test environment?
+Shared step 7, human test: does the change pass Paw's test on Test02? Then step 8: the prod order for release 0.1.0.124, with when to merge and who merges.
