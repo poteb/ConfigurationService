@@ -34,9 +34,14 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
 - After the fixes: full run 952 passed, 0 failed.
 - TeamCity gate: Build Admin Api #122 green on 24878be, the last commit with code.
 - Human PR review (shared step 4), 2026-12-29. Question: "Do you approve PR 238 (DARK-65)?" Paw: "Approve".
+- Deploy to test (shared step 5), Test02, 2026-12-29. Paw: "Deploy to Test02". Admin API 0.1.0.122 (ServerTasks-486137), Success. For a rollback: 0.1.0.120. The web client did not change.
+- AI test (shared step 6), Test02, 2026-12-29, read only:
+  - Pass: the configuration list loads over MCP (it reads all headers before the filter), encrypted headers included. The log has no error and no skip warning, so all configurations on test can be decrypted.
+  - Not done: the secret list. MCP has no call that uses `GetAllSecretHeaders`, and the admin site needs a sign-in.
+  - Not possible there (see `## Proof`): the database error, the cancel and the undecryptable header. Unit tests cover them.
 
 Workflow feedback:
 - Local test run: `dotnet test --filter` drops the test case with a control character in its name (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Proposed change: say this in `CLAUDE.md`, *Testing*.
 
 ## Questions
-- Shared step 5: may the agent deploy build #122 of the Admin Api to the test environment? No merge and no prod before a separate order.
+- Shared steps 6 and 7: the secret list on https://swiist04:44323/secrets needs a sign-in, which the agent cannot do. Do the secrets page and the configurations page load for you? No merge and no prod before a separate order.
