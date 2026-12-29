@@ -39,9 +39,10 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
   - Pass: the configuration list loads over MCP (it reads all headers before the filter), encrypted headers included. The log has no error and no skip warning, so all configurations on test can be decrypted.
   - Not done: the secret list. MCP has no call that uses `GetAllSecretHeaders`, and the admin site needs a sign-in.
   - Not possible there (see `## Proof`): the database error, the cancel and the undecryptable header. Unit tests cover them.
+- Human test (shared step 7), Test02, 2026-12-29. Question: "Do the secrets and configurations pages load for you on Test02?" Paw: "Both load". The log after that has no error and no skip warning.
 
 Workflow feedback:
 - Local test run: `dotnet test --filter` drops the test case with a control character in its name (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Proposed change: say this in `CLAUDE.md`, *Testing*.
 
 ## Questions
-- Shared steps 6 and 7: the secret list on https://swiist04:44323/secrets needs a sign-in, which the agent cannot do. Do the secrets page and the configurations page load for you? No merge and no prod before a separate order.
+- Shared step 8, prod order: may the agent deploy Admin API 0.1.0.122 to prod, and when is the merge (before the deploy, or after the human verification) and by whom?
