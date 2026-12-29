@@ -79,6 +79,7 @@ ORDER BY [Kind], [CompareName], [Id];
   - Environments: 11 unchanged rows 200; empty name 400; " tEST02 " 409 `An environment named "Test02" already exists.`; the same 11 rows, groups and "Agents may write" values after a reload.
   - Side effect: the page of today posts every row, so each save wrote audit rows for the unchanged rows, with Paw as the user.
 - Human test (shared step 7): passed. Paw, 2026-12-29: "It passes".
+- Correction, 2026-12-29: the earlier test totals (1003, 1006) came from three filtered runs, which drop one test (see CLAUDE.md, PR 239). The full run without a filter is green: 1007 tests.
 
 ## Questions
 Shared step 8: the prod order for release 0.1.0.124, with when to merge and who merges.
