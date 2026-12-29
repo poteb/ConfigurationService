@@ -50,6 +50,18 @@ Progress:
 - Third review by Astra, of af70ea9..c0d09b6: 1 blocker, 2 should-fix, 1 nitpick, all accepted. Blocker: a reload that ends during a role change replaced the row, so the page could show the old role; now the row is updated by its id (test). Should-fix: the Greek sigma compares as on the server (test); an empty answer for the applications or environments of a list shows as an error (test). Nitpick: the mock compares names as the client does. No further AI review of these small fixes.
 - DARK-67 (PR #241, not merged) makes the server refuse an empty or taken name. The page works with the server before and after it: deletes first, then a row that gives up a name before the row that takes it, so a chain A to B, B to C saves in one go. A swap (A to B, B to A) is not sent; the bar says what to do. This was the simpler choice. The message of the server shows in the bar. The mock has the 400 and the 409, with a switch for the old server; tests for the chain (both servers) and for a refusal.
 - Final local proof on the PR head: `npm run check` 0 errors, `npm test` 170 passed, `npm run build` OK, `npm run test:e2e` 192 passed (116 old + 76 new). The TeamCity build number is in the PR.
+- Main session, 2026-12-29: read the code of PR 240 at 2977492, no findings. The proof spec ran again: all passed.
+- Human review of the PR (shared step 4) and test order, 2026-12-29. Question: "What do I do with PR 240 (DARK-66)?" Paw: "Approve, deploy to test. I deploy client 0.1.0.130 to Test02 and check the pages. No prod and no merge".
+- Deploy to test (shared step 5), Test02, 2026-12-29: client 0.1.0.130 (ServerTasks-486142), Success. Before: 0.1.0.126. The Admin API there is 0.1.0.124, with DARK-67.
+- AI test (shared step 6), test site, 2026-12-29: pass.
+  - All eight pages load with no error, with the bar and its buttons. The bar stays at the top at the end of the Configurations (93 rows) and Applications (47 rows) lists. No page scrolls sideways at the window size used (1617 px).
+  - Applications, from the end of the page: "Add application" puts the row at the top, "New", with the cursor in the name field (typed with no click). A duplicate name blocks the save. Two new rows gave two POSTs, and the rows went to their alphabetical place.
+  - With the real DARK-67 server: a chain of renames is saved in one go; a swap is not sent, with the message; a 409 of the server shows in the bar and the row stays unsaved.
+  - Delete asks first and names the rows. The temporary rows (two applications, one environment) are deleted again: 47 and 11 rows, as before.
+  - Usages: one graph request per page load and none after a save. The list of 86 configurations scrolls in its dialog.
+  - API keys and Settings: change, status, Save and Discard work. Nothing was saved there, as planned.
+  - Configurations: search in the URL, Reset filters and "Run tests" work. The Admin API log has no errors.
+  - Not checked on the test site: light mode only by its background color, a narrow window, and writes on Users and Access tokens. The e2e tests cover them.
 
 ## Questions
-- Human PR review: do you approve PR 240 (https://github.com/poteb/ConfigurationService/pull/240)? After the approval, the next step is the deploy of the client to the test site.
+- Step: human test (shared step 7). Branch: `DARK-66-admin-pages-redesign`. PR: https://github.com/poteb/ConfigurationService/pull/240. Does the test on the test site pass?
