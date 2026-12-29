@@ -58,12 +58,12 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
    (HMAC-SHA256 of the label), so the encryption key itself is not used for two things.
    - Without the server's secret, a user cannot test guesses of a weak key against it. A plain hash permits that.
    - The name is in it, so two rows with an equal key have different versions. The ciphertext cannot be sent: its IV
-     is fixed (`src/Config.Encryption/EncryptionHandler.cs:14`), so equal keys show.
+     is fixed (`src/Config.Encryption/EncryptionHandler.cs:13`), so equal keys show.
    - It is the same after a restart and on each server. ASP.NET Data Protection keys are in memory only here.
    - It uses the decrypted key, so an old plaintext row gives a version too, and a later encryption of the same key
      is no false conflict.
    - Limit: "A to B and back to A" by another user is not seen. The stored data is then what the user loaded.
-2. **Check under the lock.** Each write takes `AcquireConfigurationWriteLock` (`sql/AdminDataProvider.cs:441`) in its
+2. **Check under the lock.** Each write takes `AcquireConfigurationWriteLock` (`sql/AdminDataProvider.cs:436`) in its
    transaction, then reads all rows, finds the row by its exact name (ordinal), compares the version, and
    writes that one row. The lock is shared with configuration writes; key writes are rare and short.
 3. **Rename** is an `UPDATE` of `[Name]` and, only with a new key, `[Key]`. It is one row, so the key is never absent,
@@ -88,7 +88,7 @@ Refusals, body `{ errors: ["..."] }` (the client shows this, `web/src/lib/api/cl
 8. **Different shape of the list** (`keys` at the top, not `apiKeys.keys`), so that an old page and an old API fail
    safely. See *Deploy order*.
 9. **File provider: `NotSupportedException`** for the new methods, as for "Agents may write"
-   (`src/Config.DataProvider.File/AdminDataProvider.cs:206`). The Admin API cannot start with it (`api/Program.cs:191-205`,
+   (`src/Config.DataProvider.File/AdminDataProvider.cs:206`). The Admin API cannot start with it (`api/Program.cs:166-182`,
    `File/UserDataAccess.cs`), so code there can never run. `GetApiKeys` stays; Config.Api uses it.
 
 ### The page
