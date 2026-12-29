@@ -92,6 +92,7 @@ Located in `src/Config.Middleware/`:
 - Framework: **NUnit** with **NSubstitute** for mocking
 - Test project: `src/Config.UnitTests/`
 - Coverage collector: coverlet
+- **Full run without `--filter`**: a filtered `dotnet test` drops the test case whose name has a control character (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Do not put filtered parts together as the full run: the result has one test less.
 
 ### Admin WebClient tests (agents)
 
