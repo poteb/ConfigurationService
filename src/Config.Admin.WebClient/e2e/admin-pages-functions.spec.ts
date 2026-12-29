@@ -509,6 +509,100 @@ test.describe('API keys', () => {
 		await expect.poll(() => fixtures.apiKeys.map((k) => k.name)).toContain('mid3');
 	});
 
+	/** Holds the answers with a key until the returned function is called. */
+	const holdKeyAnswers = () => {
+		let answer = () => {};
+		fixtures.keyAnswer = new Promise((resolve) => (answer = resolve));
+		return () => answer();
+	};
+
+	test('a late answer of Show does not give a new version to a row that is marked for delete', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await expectNames(page, ['alpha', 'mid', 'zeta ']);
+		otherUser('alpha', 'csk_other');
+		const answer = holdKeyAnswers();
+		await button(rows(page).first(), 'Show').click();
+		await button(rows(page).first(), 'Delete').click();
+		await save(page).click();
+		const answered = page.waitForResponse('**/ApiKeys/show');
+		answer();
+		await answered;
+		await button(page.getByRole('dialog'), 'Save and delete').click();
+		await expect(barAlert(page)).toContainText('The API key "alpha" was changed or deleted');
+		expect(fixtures.apiKeys).toContainEqual({ name: 'alpha', key: 'csk_other' });
+	});
+
+	test('a late Copy does not replace a newer one on the clipboard', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.goto('/ApiKeys');
+		const answer = holdKeyAnswers();
+		await button(rows(page).first(), 'Copy').click();
+		await button(rows(page).nth(1), 'Copy').click();
+		await expect.poll(() => fixtures.keyRequests).toEqual(['copy alpha', 'copy mid']);
+		await button(rows(page).nth(1), 'Generate new').click();
+		const generated = await keys(page).inputValue();
+		// At once, while the old request still runs.
+		await button(rows(page).nth(1), 'Copy').click();
+		await expect.poll(() => clipboard(page)).toBe(generated);
+		answer();
+		await expect(button(rows(page).first(), 'Copy')).toBeEnabled();
+		expect(await clipboard(page)).toBe(generated);
+		await expect(page.getByText('Could not copy')).toHaveCount(0);
+	});
+
+	test('a partly refused save keeps the exact stored name of a row', async ({ page }) => {
+		fixtures.apiKeys = [
+			{ name: 'a', key: 'csk_1' },
+			{ name: ' a', key: 'csk_2' },
+			{ name: 'b', key: 'csk_b' }
+		];
+		await page.goto('/ApiKeys');
+		await expect(names(page)).toHaveCount(3);
+		const at = (await names(page).evaluateAll((list) => list.map((n) => (n as HTMLInputElement).value))).indexOf(' a');
+		await button(rows(page).nth(at), 'Generate new').click();
+		await button(rows(page).nth(2), 'Generate new').click();
+		const generated = await keys(page).first().inputValue();
+		otherUser('b', 'csk_other');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 1 of 2 changes.');
+		await button(rows(page).nth(at), 'Hide').click();
+		await showKey(page, at, generated);
+		await button(rows(page).nth(at), 'Delete').click();
+		await saveAndDelete(page);
+		await expect(names(page)).toHaveCount(2);
+		expect(fixtures.apiKeys).toEqual([
+			{ name: 'a', key: 'csk_1' },
+			{ name: 'b', key: 'csk_other' }
+		]);
+	});
+
+	test('an empty answer is an error, and the row can be used again', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		fixtures.emptyKeyAnswers = true;
+		await button(rows(page).first(), 'Show').click();
+		await expect(barAlert(page)).toHaveText('The Admin API sent an incomplete answer.');
+		await expect(button(rows(page).first(), 'Show')).toBeEnabled();
+		await names(page).first().fill('alpha2');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 0 of 1 change.\nThe Admin API sent an incomplete answer.');
+		// The page cannot know what is stored, so Discard asks the server.
+		fixtures.emptyKeyAnswers = false;
+		await button(page, 'Discard changes').click();
+		await button(page.getByRole('dialog'), 'Discard').click();
+		await expectNames(page, ['alpha2', 'mid', 'zeta ']);
+	});
+
+	test('a key that is too long is refused; the other rows are saved', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await add(page, 'API key', 'long');
+		await keys(page).fill('æ'.repeat(184));
+		await names(page).nth(2).fill('mid2');
+		await save(page).click();
+		await expect(barAlert(page)).toHaveText('Saved 1 of 2 changes.\nThe key is too long.');
+		await expect(names(page).first()).toHaveValue('long');
+		expect(fixtures.apiKeys.map((k) => k.name)).toEqual(['zeta ', 'alpha', 'mid2']);
+	});
+
 	test('new keys for two names that differ only in a space are no name swap', async ({ page }) => {
 		fixtures.apiKeys = [
 			{ name: 'a', key: 'csk_1' },

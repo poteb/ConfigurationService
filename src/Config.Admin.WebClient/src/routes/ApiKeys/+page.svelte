@@ -5,10 +5,9 @@
 		copyApiKey,
 		deleteApiKey,
 		getApiKeys,
-		showApiKey,
-		type ApiKeyItem
+		showApiKey
 	} from '#lib/api/adminApi.js';
-	import type { ApiError, ApiResult } from '#lib/api/client.js';
+	import { fail, ok, type ApiError, type ApiResult } from '#lib/api/client.js';
 	import { generateApiKey } from '#lib/apikeys.js';
 	import { copyText } from '#lib/clipboard.js';
 	import AdminPage from '#lib/components/AdminPage.svelte';
@@ -43,6 +42,8 @@
 	let waiting = $state<string[]>([]);
 	/** After a save that was refused or stopped, the page does not know what is stored now. */
 	let outdated = false;
+	/** The last click on Copy: an answer that comes after a newer click must not go to the clipboard. */
+	let copyClick = 0;
 
 	const deleted = $derived(table.changed.filter((row) => row.isDeleted));
 	const kept = $derived(table.changed.filter((row) => !row.isDeleted));
@@ -75,17 +76,24 @@
 		else void save();
 	}
 
-	function write(row: KeyRow): Promise<ApiResult<ApiKeyItem | void>> {
+	const incomplete = <T,>(): ApiResult<T> =>
+		fail({ kind: 'invalid-json', message: 'The Admin API sent an incomplete answer.' });
+
+	/** The value is what is stored now; undefined for a delete. */
+	async function write(row: KeyRow): Promise<ApiResult<{ name: string; version: string } | void>> {
 		const saved = table.savedRow(row.id);
-		if (!saved) return addApiKey(row.name.trim(), row.key?.trim() ?? '');
-		const version = saved.version ?? '';
-		if (row.isDeleted) return deleteApiKey(saved.name, version);
-		return changeApiKey({
-			name: saved.name,
-			version,
-			newName: isRenamed(row, saved) ? row.name.trim() : null,
-			newKey: isKeyChanged(row, saved) ? (row.key?.trim() ?? null) : null
-		});
+		if (saved && row.isDeleted) return deleteApiKey(saved.name, saved.version ?? '');
+		const result = saved
+			? await changeApiKey({
+					name: saved.name,
+					version: saved.version ?? '',
+					newName: isRenamed(row, saved) ? row.name.trim() : null,
+					newKey: isKeyChanged(row, saved) ? (row.key?.trim() ?? null) : null
+				})
+			: await addApiKey(row.name.trim(), row.key?.trim() ?? '');
+		if (!result.ok) return result;
+		const { name, version } = result.value ?? {};
+		return name == null || !version ? incomplete() : ok({ name, version });
 	}
 
 	/** The server refused this row only. */
@@ -106,11 +114,7 @@
 			const result = await write(row);
 			if (result.ok) {
 				// The next write of this row needs the new version, also when the list is not loaded again.
-				if (result.value) {
-					row.name = result.value.name ?? row.name;
-					row.version = result.value.version ?? '';
-				}
-				table.markWritten(row.id);
+				table.markWritten(row.id, result.value ?? undefined);
 				done++;
 				continue;
 			}
@@ -139,41 +143,55 @@
 		const saved = table.savedRow(row.id);
 		if (!saved || waiting.includes(row.id)) return;
 		waiting.push(row.id);
-		await request(saved);
-		waiting = waiting.filter((id) => id !== row.id);
+		try {
+			await request(saved);
+		} finally {
+			waiting = waiting.filter((id) => id !== row.id);
+		}
+	}
+
+	function keyOf(result: Awaited<ReturnType<typeof showApiKey>>): ApiResult<{ key: string; version: string }> {
+		if (!result.ok) return result;
+		const { key, version } = result.value ?? {};
+		return key == null || !version ? incomplete() : ok({ key, version });
 	}
 
 	const showKey = (row: KeyRow) =>
 		whileWaiting(row, async (saved) => {
-			const result = await showApiKey(saved.name);
-			// The row can be written, loaded again or have a new key since the click.
+			const result = keyOf(await showApiKey(saved.name));
+			// The row can be written, loaded again or have a new key since the click. A row that is marked
+			// for delete keeps its version: the user did not see the newer key.
 			const now = table.rows.find((r) => r.id === row.id);
-			if (saving || !now || now.key !== undefined) return;
+			if (saving || !now || now.isDeleted || now.key !== undefined) return;
 			if (table.savedRow(row.id)?.version !== saved.version) return;
 			if (!result.ok) page.error = result.error.message;
 			// With the version: from here, the user edits what is stored now, not what was loaded.
-			else table.setStoredKey(row.id, result.value.key ?? '', result.value.version ?? '');
+			else table.setStoredKey(row.id, result.value.key, result.value.version);
 		});
 
-	const copied = (ok: boolean) =>
-		ok
+	const copied = (done: boolean) =>
+		done
 			? toast.success('Key copied to clipboard')
 			: toast.error('Could not copy. Use Show and copy the key by hand.');
 
 	async function copyKey(row: KeyRow) {
+		const click = ++copyClick;
 		if (row.key !== undefined) {
 			copied(await copyText(row.key));
 			return;
 		}
 		await whileWaiting(row, async (saved) => {
-			const request = copyApiKey(saved.name);
+			const request = copyApiKey(saved.name).then(keyOf);
+			let late = false;
 			const key = request.then((result) => {
-				if (!result.ok) throw new Error('no key');
-				return result.value.key ?? '';
+				// A newer click on Copy, or a new key on this row: the old key must not replace it.
+				late = click !== copyClick || table.rows.find((r) => r.id === row.id)?.key !== undefined;
+				if (!result.ok || late) throw new Error('nothing to copy');
+				return result.value.key;
 			});
-			const [ok, result] = await Promise.all([copyText(key), request]);
-			if (result.ok) copied(ok);
-			else page.error = result.error.message;
+			const [done, result] = await Promise.all([copyText(key), request]);
+			if (!result.ok) page.error = result.error.message;
+			else if (!late) copied(done);
 		});
 	}
 </script>
@@ -262,7 +280,7 @@
 							<Button
 								variant="ghost"
 								size="sm"
-								disabled={waiting.includes(row.id)}
+								disabled={row.key === undefined && waiting.includes(row.id)}
 								onclick={() => copyKey(row)}
 							>
 								Copy

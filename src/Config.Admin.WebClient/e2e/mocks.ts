@@ -105,6 +105,8 @@ export function makeFixtures() {
 		keyRequests: [] as string[],
 		/** When set, the answer with a key waits for it. */
 		keyAnswer: undefined as Promise<void> | undefined,
+		/** The calls for one API key answer 200 with no body. */
+		emptyKeyAnswers: false,
 		/** GET DependencyGraph: who references whom. */
 		dependencyEdges: [] as MockEdge[],
 		/** When set, GET DependencyGraph fails. */
@@ -631,6 +633,7 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 				// The key at the time of the request, also when the answer is late.
 				const answer = row && { key: row.key, version: keyVersion(row) };
 				await fixtures.keyAnswer;
+				if (fixtures.emptyKeyAnswers) return json(undefined);
 				if (!answer) return refused(404, `The API key "${body.name}" does not exist any more.`);
 				return json(answer);
 			}
@@ -645,6 +648,7 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			if (keyCall === 'add' || name !== body.name) {
 				name = name.trim();
 				if (name === '') return refused(400, 'The name must not be empty.');
+				if (name.length > 200) return refused(400, 'The name is too long (at most 200 characters).');
 				const same = (k: MockApiKey) => k.name.trim().toUpperCase() === name.toUpperCase();
 				const other = fixtures.apiKeys.find((k) => k !== row && same(k));
 				if (keyCall === 'add' && row) return refused(409, `An API key named "${row.name}" already exists.`);
@@ -652,13 +656,16 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			}
 			const key = keyCall === 'add' ? body.key : body.newKey;
 			if (key != null && key.trim() === '') return refused(400, 'The key must not be empty.');
-			if (key != null && key.trim().length > 367) return refused(400, 'The key is too long.');
+			if (key != null && Buffer.byteLength(key.trim()) > 367) return refused(400, 'The key is too long.');
 			if (keyCall === 'change' && key == null && name === body.name)
 				return refused(400, 'There is nothing to change.');
+			// The answer only: the write is done.
+			const answerOf = (row: MockApiKey) =>
+				json(fixtures.emptyKeyAnswers ? undefined : { name: row.name, version: keyVersion(row) });
 			const stored = { name, key: key?.trim() ?? row?.key ?? '' };
 			if (keyCall === 'add') fixtures.apiKeys.push(stored);
 			else fixtures.apiKeys = fixtures.apiKeys.map((k) => (k === row ? stored : k));
-			return json({ name, version: keyVersion(stored) });
+			return answerOf(stored);
 		}
 		if (path === '/DependencyGraph') {
 			fixtures.dependencyGraphRequests++;

@@ -202,6 +202,8 @@ public class SqlServerApiKeyTests
         await AssertRefused<ApiKeyException>(() => Add("new", " \t"), "The key must not be empty.");
         await AssertRefused<ApiKeyException>(() => Change("shop", version, null, ""), "The key must not be empty.");
         await AssertRefused<ApiKeyException>(() => Add("new", new string('k', 368)), "The key is too long.");
+        // The limit is in bytes.
+        await AssertRefused<ApiKeyException>(() => Add("new", new string('æ', 184)), "The key is too long.");
         await AssertRefused<ApiKeyException>(() => Change("shop", version, null, null), "There is nothing to change.");
         await AssertRefused<ApiKeyException>(() => Change("shop", version, "shop ", null), "There is nothing to change.");
     }

@@ -42,8 +42,20 @@ it('a new key on a row with a hidden key is a change, and is the stored key afte
 	table.setSaved([{ id: '1', name: 'a', version: 'v1', isDeleted: false }]);
 	table.rows[0].key = 'csk_new';
 	expect(table.dirty).toBe(true);
-	table.rows[0].version = 'v2';
-	table.markWritten('1');
+	table.markWritten('1', { name: 'a', version: 'v2' });
 	expect(table.dirty).toBe(false);
 	expect(table.savedRow('1')).toMatchObject({ key: 'csk_new', version: 'v2' });
+});
+
+it('after a write, the stored name is exactly the one of the server', () => {
+	const table = createRowTable<Row>();
+	table.setSaved([{ id: '1', name: ' a', version: 'v1', isDeleted: false }]);
+	table.rows[0].key = 'csk_new';
+	table.markWritten('1', { name: ' a', version: 'v2' });
+	expect(table.savedRow('1')?.name).toBe(' a');
+	expect(table.rows[0].name).toBe(' a');
+	// Without an answer of the server (Applications, Environments): the trimmed name that was sent.
+	table.rows[0].name = 'b ';
+	table.markWritten('1');
+	expect(table.savedRow('1')?.name).toBe('b');
 });
