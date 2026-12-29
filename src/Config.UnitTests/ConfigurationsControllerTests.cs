@@ -201,4 +201,28 @@ public class ConfigurationsControllerTests
 
         Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
     }
+
+    // A delete of a section is a save with the stored section marked as deleted.
+    [TestCase("")]
+    [TestCase("{invalid json}")]
+    public async Task Insert_DeletedSectionWithoutValidJson_IsSaved(string json)
+    {
+        var header = new ConfigurationHeader
+        {
+            Name = "Test",
+            Configurations = new List<Configuration>
+            {
+                new() { Id = "kept", Json = """{"key":"value"}""", Applications = "[]", Environments = "[]" },
+                new() { Id = "gone", Json = json, Applications = "[]", Environments = "[]", Deleted = true }
+            }
+        };
+
+        var result = await _controller.Insert(header, CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<OkResult>());
+        await _dataProvider.Received(1).InsertConfiguration(
+            Arg.Is<Config.DbModel.ConfigurationHeader>(h => h.Configurations.Single(c => c.Id == "gone").Deleted),
+            Arg.Any<CancellationToken>(),
+            Arg.Any<SaveOptions?>());
+    }
 }

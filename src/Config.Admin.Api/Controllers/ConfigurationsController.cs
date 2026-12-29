@@ -148,7 +148,8 @@ public class ConfigurationsController : ControllerBase
     private static List<string> ValidateConfigurationJson(ConfigurationHeader header)
     {
         var errors = new List<string>();
-        foreach (var config in header.Configurations)
+        // A deleted section comes with its stored JSON. When that is not valid, the delete must still be possible.
+        foreach (var config in header.Configurations.Where(c => !c.Deleted))
         {
             if (string.IsNullOrWhiteSpace(config.Json))
             {
