@@ -1,7 +1,7 @@
 # Visible List Errors
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -32,5 +32,10 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
   | should-fix: the warning tests would pass with exception text in the message | Astra | Fixed: the tests compare the exact message |
 
 - After the fixes: full run 952 passed, 0 failed.
+- TeamCity gate: Build Admin Api #122 green on 24878be, the last commit with code.
+
+Workflow feedback:
+- Local test run: `dotnet test --filter` drops the test case with a control character in its name (`Create_NameWithHashQuoteOrControlCharacter_Refused`), with no message. Proposed change: say this in `CLAUDE.md`, *Testing*.
 
 ## Questions
+- Shared step 4, human PR review: do you approve PR #238 (branch `DARK-65-visible-list-errors`)? No merge and no deploy before your answer.
