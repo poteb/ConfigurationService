@@ -1,7 +1,7 @@
 # Unique App Env Names
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -83,6 +83,7 @@ ORDER BY [Kind], [CompareName], [Id];
 - Prod order (shared step 8), 2026-12-29. Asked: deploy Admin API 0.1.0.124 to Production, and merge PR 241 after the verification. Paw: "Deploy, merge after". The agent merges.
 - Deploy to prod (shared step 10), 2026-12-29 10:17: 0.1.0.124 to Production (swiisp02), task ServerTasks-486141: Success. Before: 0.1.0.122.
 - AI verification (shared step 11), read only: `GET /Applications` and `/Environments` give 401 without a login (correct), the client page gives 200. The log has no error since the deploy, only the known start warnings. The duplicate query in prod is run by Paw at step 12.
+- Human verification (shared step 12), 2026-12-29. Asked: the duplicate query in the prod database, a look at the pages, and the merge. Paw: "It passes, merge".
+- Before the merge: `origin/main` (f0119f2) merged into the branch, 1007 unit tests green, the diff read again with no findings. The build of the closing commit is in the Jira issue.
 
 ## Questions
-Shared step 12, human verification: does the duplicate query in the prod database give no rows, and does Paw approve production? That approval also allows the merge of PR 241.
