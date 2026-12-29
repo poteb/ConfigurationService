@@ -65,10 +65,11 @@ Each one is in the plan as recommended. Paw approves or changes it.
 `:77`). A save then posts an empty list, and the server deletes all keys before it inserts the new ones
 (`sql/AdminDataProvider.cs:587`). Settings has the same fault: after a failed load the box is off, and a save turns off the
 encryption (`routes/Settings/+page.svelte:11`, `:22`). Rule: **after a failed first load, the page shows only the error and
-"Try again"**, with no table, Add or Save.
+"Try again"**, with no table, Add or Save. It applies to all eight pages. Access tokens has two loads for an Admin
+(`routes/access-tokens/+page.svelte:66`), so there it applies per tab.
 
-Follow-ups, not in this work: two users who edit the API keys at the same time (the last save wins; needs an API change); the
-server accepts an empty or duplicate name for applications and environments.
+Follow-ups, not in this work. Both need an API change. The main session asks Paw for a card for each: (a) two users who edit the
+API keys at the same time: the last save wins; (b) the server accepts an empty or duplicate name for applications and environments.
 
 ## What the server does today
 
@@ -94,7 +95,8 @@ own margin then. Its bar is `sticky top-0 z-20 border-b` (`cmp/HeaderEditorPage.
    `tone` (`muted` | `warn` | `bad`), `error` (of the last write; `role="alert"`, as in the editor), `locked` (`inert` on the
    actions and the content during a save), and the snippets `actions`, `filters` (second line in the bar) and `children`.
    The actions have `data-testid="page-actions"`, the status has `role="status"` and `data-testid="page-status"`.
-2. Rule for errors: a failed **load** shows in `ErrorBanner`; a failed **write** shows in the bar, because the banner can be scrolled away.
+2. Rule for errors: only a failed **first load** shows in `ErrorBanner` (nothing can be scrolled then). A failed write, a failed Refresh and a failed
+   reload after a save show in the bar, because the banner can be scrolled away. An error shows in one place only. The next write, load or discard clears it.
 3. Button order: quiet actions, "Add ..." (outline), the main action (filled) last. In a row: `ghost`, small; destructive ones in `text-state-bad`.
 
 **Done:** Settings (Task 5) uses it first; `npm run check` green.
@@ -106,54 +108,61 @@ own margin then. Its bar is `sticky top-0 z-20 border-b` (`cmp/HeaderEditorPage.
 
 `web/src/lib/rows/editRows.ts`, pure functions with unit tests:
 
-- `rowState(row, saved)` → `new | changed | deleted | same`. `saved` is the saved row, `undefined` for a new one.
+- `rowState(row, saved)` → `new | changed | deleted | same`. `saved` is the saved row, `undefined` for a new one. Names compare trimmed: a space alone is no change.
 - `nameProblem(row, rows, saved)` → `''`, `'Enter a name'` or `'This name already exists'`. Only for a **new or renamed** row that is not
   deleted, so an old duplicate in the data never blocks another save. Compare trimmed and without case, against the other rows that are not deleted.
 - `statusText(...)` → "2 unsaved changes", plus the first problem when one blocks the save.
 
-`cmp/RowState.svelte` shows the state under the name field: "New", "Renamed from X", "Key changed", "Deleted on save", or the problem.
+`cmp/RowState.svelte` shows the state under the name field: "New", "Renamed from X", "Key changed", "Deleted on save". The problem comes
+**after** the state, not in its place: "New. Enter a name", "New. This name already exists". On Applications and Environments a deleted row with known usages
+says "Deleted on save. 3 configurations lose it".
 
 **Add a row** (both pages): the row goes first in the array, the page scrolls to the top, and the name field gets the focus after `tick()`
 with `preventScroll`, because the sticky bar would cover a row that the browser scrolls to. A second Add goes above the first.
 "Delete" on a new row removes it (label "Remove"): it was never stored.
 
-**Contract (2 → 3, 4):** `saved` is a map from id to the saved row. It is filled after each successful load, and updated per row after each
-successful write. Rows are sorted only after a load, never while the user types. API key rows get a client id at load; it is not sent.
+**Contract (2 → 3, 4):** `saved` is a map from id to the saved row. It is filled after each successful load, and updated after each
+successful write, before the next call: a post writes the trimmed name to the row and to `saved`; a delete removes the row from the table **and** from `saved`.
+The one post of API keys does this for all rows. So a half-way save or a failed reload leaves only the real rest unsaved. Rows are sorted only after a load, never while the user types. API key rows get a client id at load; it is not sent.
 
 ## Task 3. Applications and Environments
 
 1. `NameTablePage` uses `AdminPage`. Buttons: Refresh or Discard changes (with the confirm of the editor), "Add application" /
    "Add environment", "Save changes". The new prop `entity` (`application` | `environment`) gives the labels. Name field: `maxlength=200`.
 2. **Save**: first the dialog of decision 2 when saved rows are deleted (names; "Configurations and secrets lose it. This cannot be
-   undone."). Then the deletes, then the new and renamed rows, one call at a time, names trimmed. Deletes go first, so a new row can take the name of a deleted one.
+   undone. The number of configurations does not include secrets."). Then the deletes, then the new and renamed rows, one call at a time, names trimmed. Deletes go first, so a new row can take the name of a deleted one.
    - All saved: reload and toast, as today. When only the reload fails, the rows stay and are not dirty.
    - A call fails: stop, as today. The rows that are saved are no longer dirty, and the bar shows "Saved 2 of 5 changes." and the error. A second Save sends only the rest.
 3. **Usages**: `web/src/lib/usages.svelte.ts`, `createUsages()`: `load()` makes one graph request and fills a map from target id to
    `{ id, name }[]`, sorted by name; `state` is `loading | ready | failed`; a late answer of an old request is dropped. The page calls `load()`
    after the rows show, and on Refresh. **Not after a save**: the edges are by id, so a rename or a new row does not change them.
-   A cell shows "Finding usages…", "Not used", "1 configuration", "103 configurations", or "Not available". On a failure, one line above the table has "Try again".
+   The column is "Used by" (today "Usages"). A cell shows "Finding usages…", "No configurations", "1 configuration", "103 configurations", or "Not available".
+   Not "Not used": a secret can use the row, and the graph does not know that. On a failure, one line above the table has "Try again".
 4. `cmp/dialogs/UsagesDialog.svelte`: the count opens it. Title "103 configurations use Test03", links to the editor, a filter from 9 names,
    and a list that scrolls in the dialog (`max-h-72`). A click on a link closes the dialog first, so that the unsaved-changes dialog is not under it.
 5. `UsagesPanel` keeps only its `auto` mode; the "Load usages" button and the prop go away (its last user is this page, `cmp/NameTablePage.svelte:128`).
    `CONTEXT.md:19` (Usage): "Loads by itself after the page is shown."
 6. **Environments** (`routes/environments/+page.svelte`): `extraCell(row, savedName)` gets the saved name from `NameTablePage`, and the
-   page's own `savedNames` (`:29`) goes away: after a save that stops half-way it would be old. These rules stay:
+   page's own `savedNames` (`:29`) goes away: after a save that stops half-way it would be old. `NameTablePage` gets a bindable prop `error`, which it
+   passes to `AdminPage`; the page writes the errors of its two own saves there, in place of `setPageError` (`:68`-`:93`). These rules stay:
 
    | Rule today | Source |
    |---|---|
    | Both save at once through their own endpoint, with a toast; they are not part of the unsaved changes | `:59`, `saveColorGroup` |
    | "Agents may write": only an Admin has the checkbox; every user sees Yes or No | `{#if admin}` |
    | On asks first ("Turn on"); off does not | `requestToggle` |
-   | Both are off for a new, renamed, deleted or pending row; the title says why | `:116`, `:149` |
+   | Both are off for a new, renamed, deleted or pending row | `:116`, `:149` |
+   | The title says why: "Color group" for a new and a renamed row, "Agents may write" for a renamed row | `:122`, `:144` |
    | An error keeps the old value | `save`, `saveColorGroup` |
 
    A new environment starts with `None` and "No" (defaults in `02_Environments.sql`), so a row that a half-way save has stored needs no reload.
 
-**Tests:** see Task 7. **Done:** the smoke, `environment-colors` and `environments-agents` specs are green.
+**Tests:** see Task 7. The loop in `smoke.spec.ts:110` has all three row pages: its new assertions apply to API keys from Task 4 on.
+**Done:** the smoke, `environment-colors` and `environments-agents` specs are green.
 
 ## Task 4. API keys
 
-1. The same bar, rows and states. Row buttons with text: Copy, Generate new, Delete / Undo / Remove. "Add API key" makes a key, as today.
+1. The same bar, rows and states. Row buttons with text: Copy, Generate new, Delete / Undo / Remove. "Add API key" makes a key, as today. Name field: `maxlength=200` (one name that is too long fails the full save).
 2. Order: by name after each load (decision 3). File provider and SQL Server then show the same order.
 3. A new or changed row with an empty key: "Enter a key or generate one".
 4. The save sends the full list without the deleted rows, as the endpoint needs; name and key are trimmed in changed rows only. A failed
@@ -175,7 +184,7 @@ successful write. Rows are sorted only after a load, never while the user types.
 
 **Lists** (`cmp/HeaderListPage.svelte`):
 1. Bar: "New configuration" / "New secret" (link), Refresh, Test all (configurations only). Status: "12 of 310" (shown of all). Second line: the two
-   selects, Search, and "Reset filters" when a filter is set. `setFilter` and the ignore rule for unknown names (`:39`) do not change.
+   selects, Search, and "Reset filters" when a filter is set. `setFilter` (`:39`) and the ignore rule for unknown names (`:31`) do not change.
 2. Columns: Name (link to the editor, "Inactive" under it), Environments, Applications (2 lines, all names in the title), Tests. The "Edit" button goes away.
 3. Chips: the environments of all sections, once per id, `byGroupThenName`, at most 8, then "+2" with the names in the title, as `cmp/SectionList.svelte:39`.
    The groups come from the `getEnvironments` call that the page makes already. The filter still compares names (`:84`).
@@ -183,8 +192,9 @@ successful write. Rows are sorted only after a load, never while the user types.
    contain the configuration name, because tests find a row by the cell with that name.
 5. An empty result says "No configurations match the filters." A failed first load shows only the error and "Try again".
 
-**Users** (`routes/users/+page.svelte`): the bar has Show deleted and Invite user. Three uses of `confirm()` text become `ConfirmDialog`: Delete,
-Delete permanently, and a new question at Revoke of an invite. The table stays during a reload; "Loading…" shows only the first time. The role select
+**Users** (`routes/users/+page.svelte`): the bar has Show deleted and Invite user, and the status "4 users, 1 pending invite". The one `confirm()`
+with two texts (Delete, Delete permanently, `:112`) becomes `ConfirmDialog`, with the same texts; Revoke of an invite gets a new question (decision 8). The own user
+has "(you)", and "Deleted" is text under the name. A user with no login keeps "—". The table stays during a reload; "Loading…" shows only the first time. The role select
 gets the label "Role: ben". Rules that stay: no role select for guest or deleted; no actions for guest; no Delete at the own user (`:192`); Restore and
 Delete permanently only for deleted users; the reset and invite links show once in the dialog; server errors ("Cannot demote the last admin.") show as a toast.
 
@@ -206,7 +216,7 @@ For the three row pages with 60 rows, after a scroll to the end: Add, then the f
 field has the focus; type a name, save, and the row is at its alphabetical place.
 
 **New `e2e/admin-pages-functions.spec.ts`**: Save off with no change; empty and duplicate name; an old duplicate does not block; only changed rows are
-sent; half-way save and second save; delete dialog, cancel and confirm; undo; discard; one graph request for the page and none after a save; 103 usages, filter and link;
+sent; half-way save and second save (also with a delete, and with a name that ends in a space); a failed Refresh shows in the bar, in view; delete dialog, cancel and confirm; undo; discard; one graph request for the page and none after a save; 103 usages, filter and link;
 graph failure and Try again; failed load of API keys and of Settings has no Save; API key order; Settings guard; chips "+N"; Inactive; test states; Users: every row of the rules above.
 
 **Changed selectors** (no check is removed):
@@ -230,3 +240,23 @@ encryption of real data. Users needs an Admin sign-in.
 ## Risk
 
 Only the client changes, and it can be rolled back with a deploy of the old version. The API key save is the most sensitive part; it gets stricter. Grade Minor holds.
+
+## AI plan review
+
+By Opus, 2026-12-29, at 7f42897: 0 blockers, 6 should-fix, 7 nitpicks. All 13 accepted, none rejected.
+
+| # | Severity | Finding | Change |
+|---|---|---|---|
+| 1 | should-fix | A fresh row would show the problem and not "New" | State and problem show together (Task 2) |
+| 2 | should-fix | "Not used" is false for a row that only secrets use | "No configurations"; the delete dialog says it (Task 3) |
+| 3 | should-fix | No way for the write errors of Environments to get to the bar | Bindable `error` prop (Task 3.6) |
+| 4 | should-fix | Row state after a write was not complete (delete, trimmed name, API keys) | Contract of Task 2, tests |
+| 5 | should-fix | A failed Refresh can be out of view | Banner only for the first load (Task 1.2) |
+| 6 | should-fix | Preview shows "Never"; the test expects "—" | Preview corrected (Task 6) |
+| 7 | nitpick | The smoke loop has API keys too | Per page until Task 4 |
+| 8 | nitpick | The titles are not on every locked row today | Rule table corrected |
+| 9 | nitpick | There is one `confirm()`, not three | Text corrected |
+| 10 | nitpick | Small differences between the plan and the preview | Both corrected |
+| 11 | nitpick | The rule for a failed first load names two pages only | All eight; Access tokens per tab |
+| 12 | nitpick | Follow-ups had no route | The main session asks Paw for cards |
+| 13 | nitpick | No `maxlength` on the API key name | Added |
