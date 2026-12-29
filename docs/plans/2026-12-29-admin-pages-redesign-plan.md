@@ -59,6 +59,7 @@ Each one is in the plan as recommended. Paw approves or changes it.
 | 5 | Bug, see below: a save after a failed load can delete all API keys. Fix it here? | Yes, the new page state needs the rule |
 | 6 | "Refresh" shows only when nothing is unsaved; else "Discard changes" is there. Today Refresh drops the changes with no question. | Yes |
 | 7 | API keys are in clear text for every signed-in user (`api/Controllers/ApiKeysController.cs:12`, policy `RealUser`). | Do not change it here. New card: hide the key, with "Show" and "Copy" |
+| 8 | Revoke of a pending invite happens at once today. Ask first, as for a token? | Yes |
 
 **Bug found (point 5).** When `GET ApiKeys` fails, the page shows an empty table with Save on (`routes/ApiKeys/+page.svelte:27`,
 `:77`). A save then posts an empty list, and the server deletes all keys before it inserts the new ones
