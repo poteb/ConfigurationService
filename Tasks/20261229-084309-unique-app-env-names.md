@@ -78,6 +78,7 @@ ORDER BY [Kind], [CompareName], [Id];
   - Applications: 47 unchanged rows 200; empty name 400 "The name must not be empty."; " wEBfRAGT " 409 `An application named "WebFragt" already exists.`; the same 47 names after a reload.
   - Environments: 11 unchanged rows 200; empty name 400; " tEST02 " 409 `An environment named "Test02" already exists.`; the same 11 rows, groups and "Agents may write" values after a reload.
   - Side effect: the page of today posts every row, so each save wrote audit rows for the unchanged rows, with Paw as the user.
+- Human test (shared step 7): passed. Paw, 2026-12-29: "It passes".
 
 ## Questions
-Shared step 7, human test: does the change pass Paw's test on Test02? Then step 8: the prod order for release 0.1.0.124, with when to merge and who merges.
+Shared step 8: the prod order for release 0.1.0.124, with when to merge and who merges.
