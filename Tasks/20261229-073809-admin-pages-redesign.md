@@ -1,7 +1,7 @@
 # Admin Pages Redesign
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+in progress  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -24,8 +24,6 @@ Progress:
 - 2026-12-29: plan and preview written. The preview was looked at in light and dark mode at 1440 px and 390 px.
 - 2026-12-29: AI plan review by Opus at 7f42897: 0 blockers, 6 should-fix, 7 nitpicks. All 13 accepted. The table is at the end of the plan.
 - Bug found by reading the code (not run): on the API keys page, a save after a failed load posts an empty list, and the server deletes all keys. Settings has the same fault. Plan, decision 5.
+- Human plan review, 2026-12-29, Paw: "Approve plan. I build all eight pages with the eight recommendations, up to an open PR". The plan, the look of the preview and the eight recommendations are approved as written.
 
 ## Questions
-Step: human plan review (df-feature, light mode, step 5). Branch: `DARK-66-admin-pages-redesign`.
-Plan: `docs/plans/2026-12-29-admin-pages-redesign-plan.md`. Preview: `docs/plans/2026-12-29-admin-pages-redesign-preview.html`.
-Do you approve the plan and the look in the preview? The plan has 8 decisions, each with a recommendation ("Decisions for Paw"). Name the numbers that you want to change.
