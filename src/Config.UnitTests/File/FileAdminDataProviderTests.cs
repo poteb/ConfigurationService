@@ -1,10 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
 using pote.Config.DataProvider.File;
 using pote.Config.DataProvider.Interfaces;
@@ -20,10 +23,14 @@ public class FileAdminDataProviderTests
 {
     private const string EncryptionKey = "detteErEnVildtGodEncryptionKey11";
 
+    /// <summary>32 bytes of base64 that the key of the tests cannot decrypt.</summary>
+    private static readonly string Undecryptable = Convert.ToBase64String(new byte[32]);
+
     private IFileHandler _fileHandler = null!;
     private IApplicationDataAccess _applicationDataAccess = null!;
     private IEnvironmentDataAccess _environmentDataAccess = null!;
     private ISecretDataAccess _secretDataAccess = null!;
+    private RecordingLogger<AdminDataProvider> _logger = null!;
     private AdminDataProvider _sut = null!;
 
     [SetUp]
@@ -36,12 +43,23 @@ public class FileAdminDataProviderTests
 
         _fileHandler.GetSettings(Arg.Any<CancellationToken>()).Returns("{}");
 
+        _logger = new RecordingLogger<AdminDataProvider>();
         _sut = new AdminDataProvider(
             _fileHandler,
             _applicationDataAccess,
             _environmentDataAccess,
             _secretDataAccess,
-            new EncryptionSettings { JsonEncryptionKey = EncryptionKey });
+            new EncryptionSettings { JsonEncryptionKey = EncryptionKey },
+            _logger);
+    }
+
+    /// <summary>One warning with exactly this text (the id, and no name, content or exception text) and no exception.</summary>
+    private void AssertOneSkipWarning(string expectedMessage)
+    {
+        var (level, message, exception) = _logger.Entries.Single();
+        Assert.That(level, Is.EqualTo(LogLevel.Warning));
+        Assert.That(message, Is.EqualTo(expectedMessage));
+        Assert.That(exception, Is.Null);
     }
 
     #region GetEnvironments / GetEnvironment
@@ -206,6 +224,67 @@ public class FileAdminDataProviderTests
     #endregion
 
     #region GetAllConfigurationHeaders
+
+    private static string ConfigurationHeaderJson(string id, string stored) => JsonConvert.SerializeObject(
+        new ConfigurationHeader { Id = id, Name = "NameOf" + id, Configurations = new List<Configuration> { new() { Json = stored, IsJsonEncrypted = true } } });
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_ContentCannotBeDecrypted_SkipsTheHeaderAndLogsItsId()
+    {
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/bad.txt", "/configs/good.txt" });
+        _fileHandler.GetConfigurationContent("bad", Arg.Any<CancellationToken>()).Returns(ConfigurationHeaderJson("bad", Undecryptable));
+        _fileHandler.GetConfigurationContent("good", Arg.Any<CancellationToken>()).Returns(ConfigurationHeaderJson("good", EncryptionHandler.Encrypt("{}", EncryptionKey)));
+
+        var result = await _sut.GetAllConfigurationHeaders(CancellationToken.None);
+
+        Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
+        AssertOneSkipWarning("Configuration header bad cannot be read or decrypted and is not in the list");
+    }
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_InvalidJson_SkipsTheHeaderAndLogsItsId()
+    {
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/bad.txt" });
+        _fileHandler.GetConfigurationContent("bad", Arg.Any<CancellationToken>()).Returns("{ hunter2");
+
+        Assert.That(await _sut.GetAllConfigurationHeaders(CancellationToken.None), Is.Empty);
+        AssertOneSkipWarning("Configuration header bad cannot be read or decrypted and is not in the list");
+    }
+
+    [Test]
+    public void GetAllConfigurationHeaders_FileCannotBeRead_GoesUp()
+    {
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/h1.txt" });
+        _fileHandler.GetConfigurationContent("h1", Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("locked"));
+
+        Assert.ThrowsAsync<IOException>(() => _sut.GetAllConfigurationHeaders(CancellationToken.None));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public void GetAllConfigurationHeaders_CancelDuringTheReads_GoesUp()
+    {
+        using var request = new CancellationTokenSource();
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/h1.txt" });
+        _fileHandler.GetConfigurationContent("h1", Arg.Any<CancellationToken>()).Returns(ci =>
+        {
+            request.Cancel();
+            return Task.FromCanceled<string>(ci.ArgAt<CancellationToken>(1));
+        });
+
+        Assert.CatchAsync<OperationCanceledException>(() => _sut.GetAllConfigurationHeaders(request.Token));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_AFileThatIsNotAHeader_IsNotRead()
+    {
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/h1.bak", "/configs/h1.old.txt", "/configs/h1..txt", "/configs/.txt" });
+
+        Assert.That(await _sut.GetAllConfigurationHeaders(CancellationToken.None), Is.Empty);
+        await _fileHandler.DidNotReceiveWithAnyArgs().GetConfigurationContent(default!, default);
+        Assert.That(_logger.Entries, Is.Empty);
+    }
 
     [Test]
     public async Task GetAllConfigurationHeaders_ReturnsAllHeaders()
@@ -395,7 +474,7 @@ public class FileAdminDataProviderTests
     [Test]
     public async Task GetLiveHeaderIds_AreTheFileNames()
     {
-        _fileHandler.GetConfigurationFiles().Returns(new[] { @"c:\config\h1.txt", @"c:\config\h2.txt" });
+        _fileHandler.GetConfigurationFiles().Returns(new[] { @"c:\config\h1.txt", @"c:\config\h2.txt", @"c:\config\stray.bak", @"c:\config\h1.old.txt", @"c:\config\h1..txt", @"c:\config\.txt" });
 
         var ids = await _sut.GetLiveHeaderIds(CancellationToken.None);
 
@@ -783,6 +862,67 @@ public class FileAdminDataProviderTests
     #endregion
 
     #region GetAllSecretHeaders
+
+    private static string SecretHeaderJson(string id, string stored) => JsonConvert.SerializeObject(
+        new SecretHeader { Id = id, Name = "NameOf" + id, Secrets = new List<Secret> { new() { Value = stored } } });
+
+    [Test]
+    public async Task GetAllSecretHeaders_ContentCannotBeDecrypted_SkipsTheHeaderAndLogsItsId()
+    {
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/bad.txt", "/secrets/good.txt" });
+        _fileHandler.GetSecretContent("bad", Arg.Any<CancellationToken>()).Returns(SecretHeaderJson("bad", Undecryptable));
+        _fileHandler.GetSecretContent("good", Arg.Any<CancellationToken>()).Returns(SecretHeaderJson("good", EncryptionHandler.Encrypt("{}", EncryptionKey)));
+
+        var result = await _sut.GetAllSecretHeaders(CancellationToken.None);
+
+        Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
+        AssertOneSkipWarning("Secret header bad cannot be read or decrypted and is not in the list");
+    }
+
+    [Test]
+    public async Task GetAllSecretHeaders_InvalidJson_SkipsTheHeaderAndLogsItsId()
+    {
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/bad.txt" });
+        _fileHandler.GetSecretContent("bad", Arg.Any<CancellationToken>()).Returns("{ hunter2");
+
+        Assert.That(await _sut.GetAllSecretHeaders(CancellationToken.None), Is.Empty);
+        AssertOneSkipWarning("Secret header bad cannot be read or decrypted and is not in the list");
+    }
+
+    [Test]
+    public void GetAllSecretHeaders_FileCannotBeRead_GoesUp()
+    {
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/h1.txt" });
+        _fileHandler.GetSecretContent("h1", Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("locked"));
+
+        Assert.ThrowsAsync<IOException>(() => _sut.GetAllSecretHeaders(CancellationToken.None));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public void GetAllSecretHeaders_CancelDuringTheReads_GoesUp()
+    {
+        using var request = new CancellationTokenSource();
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/h1.txt" });
+        _fileHandler.GetSecretContent("h1", Arg.Any<CancellationToken>()).Returns(ci =>
+        {
+            request.Cancel();
+            return Task.FromCanceled<string>(ci.ArgAt<CancellationToken>(1));
+        });
+
+        Assert.CatchAsync<OperationCanceledException>(() => _sut.GetAllSecretHeaders(request.Token));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetAllSecretHeaders_AFileThatIsNotAHeader_IsNotRead()
+    {
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/h1.bak", "/secrets/h1.old.txt", "/secrets/h1..txt", "/secrets/.txt" });
+
+        Assert.That(await _sut.GetAllSecretHeaders(CancellationToken.None), Is.Empty);
+        await _fileHandler.DidNotReceiveWithAnyArgs().GetSecretContent(default!, default);
+        Assert.That(_logger.Entries, Is.Empty);
+    }
 
     [Test]
     public async Task GetAllSecretHeaders_ReturnsAllHeaders()

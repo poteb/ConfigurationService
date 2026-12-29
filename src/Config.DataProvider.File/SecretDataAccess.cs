@@ -49,7 +49,7 @@ public class SecretDataAccess : ISecretDataAccess
             }
             catch (JsonException)
             {
-                /* skip unreadable files, as GetAllSecretHeaders does */
+                /* skip a file that is not valid JSON, as GetAllSecretHeaders does */
             }
         }
 

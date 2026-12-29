@@ -18,7 +18,7 @@ public class DependencyGraphServiceTests
 {
     private IAdminDataProvider _dataProvider = null!;
     private ISecretDataAccess _secrets = null!;
-    private RecordingLogger _logger = null!;
+    private RecordingLogger<DependencyGraphService> _logger = null!;
 
     [SetUp]
     public void SetUp()
@@ -27,7 +27,7 @@ public class DependencyGraphServiceTests
         _dataProvider.GetApplications(Arg.Any<CancellationToken>()).Returns(new List<Application>());
         _dataProvider.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<Environment>());
         _secrets = Substitute.For<ISecretDataAccess>();
-        _logger = new RecordingLogger();
+        _logger = new RecordingLogger<DependencyGraphService>();
         Secrets();
     }
 
@@ -168,14 +168,5 @@ public class DependencyGraphServiceTests
         var environments = await dataProvider.GetEnvironments(CancellationToken.None);
         var apiHeaders = ConfigurationMapper.ToApi(headers, applications, environments);
         var referenceMap = graphService.GetReferenceMap(apiHeaders);
-    }
-
-    private sealed class RecordingLogger : ILogger<DependencyGraphService>
-    {
-        public List<(LogLevel Level, string Message, System.Exception? Exception)> Entries { get; } = new();
-        public System.IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, System.Exception? exception, System.Func<TState, System.Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 }

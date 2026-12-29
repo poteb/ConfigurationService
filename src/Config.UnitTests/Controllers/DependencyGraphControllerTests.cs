@@ -117,7 +117,7 @@ public class DependencyGraphControllerTests
         Assert.That(await Graph(nextRead), Is.SameAs(graph));
     }
 
-    /// <summary>The data provider skips a header that it cannot read, so a cancelled build can end with an incomplete graph.</summary>
+    /// <summary>The file provider hides a cancel in its applications and environments, so a cancelled build can end with an incomplete graph.</summary>
     [Test]
     public async Task Get_CancelledRequestWhoseBuildStillEnds_TheNextReadBuildsAgain()
     {

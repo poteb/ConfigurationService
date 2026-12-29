@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NUnit.Framework;
 using pote.Config.DataProvider.Interfaces;
@@ -20,10 +22,14 @@ public class SqlServerAdminDataProviderTests
 {
     private const string EncryptionKey = "detteErEnVildtGodEncryptionKey11";
 
+    /// <summary>32 bytes of base64 that the key of the tests cannot decrypt.</summary>
+    private static readonly string Undecryptable = Convert.ToBase64String(new byte[32]);
+
     private InMemorySqlConnectionFactory _factory = null!;
     private IApplicationDataAccess _applicationDataAccess = null!;
     private IEnvironmentDataAccess _environmentDataAccess = null!;
     private ISecretDataAccess _secretDataAccess = null!;
+    private RecordingLogger<AdminDataProvider> _logger = null!;
     private SqliteAdminDataProvider _sut = null!;
 
     [SetUp]
@@ -34,12 +40,14 @@ public class SqlServerAdminDataProviderTests
         _environmentDataAccess = Substitute.For<IEnvironmentDataAccess>();
         _secretDataAccess = Substitute.For<ISecretDataAccess>();
 
+        _logger = new RecordingLogger<AdminDataProvider>();
         _sut = new SqliteAdminDataProvider(
             _factory,
             _applicationDataAccess,
             _environmentDataAccess,
             _secretDataAccess,
-            new EncryptionSettings { JsonEncryptionKey = EncryptionKey });
+            new EncryptionSettings { JsonEncryptionKey = EncryptionKey },
+            _logger);
     }
 
     [TearDown]
@@ -48,7 +56,71 @@ public class SqlServerAdminDataProviderTests
         _factory.Dispose();
     }
 
+    /// <summary>One warning with exactly this text (the id, and no name, content or exception text) and no exception.</summary>
+    private void AssertOneSkipWarning(string expectedMessage)
+    {
+        var (level, message, exception) = _logger.Entries.Single();
+        Assert.That(level, Is.EqualTo(LogLevel.Warning));
+        Assert.That(message, Is.EqualTo(expectedMessage));
+        Assert.That(exception, Is.Null);
+    }
+
+    /// <summary>Replaces a table by a view that cancels the request when a row is read, so the next read is cancelled.</summary>
+    private async Task CancelWhenRead(string table, string viewSql, CancellationTokenSource request)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await using var command = (SqliteCommand)conn.CreateCommand();
+        command.Connection!.CreateFunction("cancel_request", () =>
+        {
+            request.Cancel();
+            return "app1";
+        });
+        await conn.ExecuteAsync($"DROP TABLE [{table}]; CREATE VIEW [{table}] AS {viewSql};");
+    }
+
     #region GetAllConfigurationHeaders
+
+    private async Task InsertConfigurationHeader(string id, string stored)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [ConfigurationHeaders] ([Id], [Name]) VALUES (@id, @name)", new { id, name = "NameOf" + id });
+        await conn.ExecuteAsync("INSERT INTO [Configurations] ([Id], [HeaderId], [Json], [IsJsonEncrypted]) VALUES (@sectionId, @id, @stored, 1)", new { sectionId = "s-" + id, id, stored });
+    }
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_ContentCannotBeDecrypted_SkipsTheHeaderAndLogsItsId()
+    {
+        await InsertConfigurationHeader("good", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        await InsertConfigurationHeader("bad", Undecryptable);
+
+        var result = await _sut.GetAllConfigurationHeaders(CancellationToken.None);
+
+        Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
+        AssertOneSkipWarning("Configuration header bad cannot be decrypted and is not in the list");
+    }
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_DatabaseErrorInOneHeader_GoesUp()
+    {
+        await InsertConfigurationHeader("h1", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("DROP TABLE [ConfigurationApplications]");
+
+        Assert.ThrowsAsync<SqliteException>(() => _sut.GetAllConfigurationHeaders(CancellationToken.None));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetAllConfigurationHeaders_CancelDuringTheReads_GoesUp()
+    {
+        await InsertConfigurationHeader("h1", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        using var request = new CancellationTokenSource();
+        await CancelWhenRead("ConfigurationApplications", "SELECT [Id] AS [ConfigurationId], cancel_request() AS [ApplicationId] FROM [Configurations]", request);
+
+        Assert.CatchAsync<OperationCanceledException>(() => _sut.GetAllConfigurationHeaders(request.Token));
+        Assert.That(request.IsCancellationRequested, Is.True, "the cancel must come during the reads");
+        Assert.That(_logger.Entries, Is.Empty);
+    }
 
     [Test]
     public async Task GetAllConfigurationHeaders_ReturnsNonDeleted()
@@ -1821,6 +1893,48 @@ public class SqlServerAdminDataProviderTests
     #endregion
 
     #region GetAllSecretHeaders / GetSecret
+
+    private async Task InsertSecretHeader(string id, string stored)
+    {
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("INSERT INTO [SecretHeaders] ([Id], [Name]) VALUES (@id, @name)", new { id, name = "NameOf" + id });
+        await conn.ExecuteAsync("INSERT INTO [Secrets] ([Id], [HeaderId], [Value]) VALUES (@secretId, @id, @stored)", new { secretId = "s-" + id, id, stored });
+    }
+
+    [Test]
+    public async Task GetAllSecretHeaders_ContentCannotBeDecrypted_SkipsTheHeaderAndLogsItsId()
+    {
+        await InsertSecretHeader("good", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        await InsertSecretHeader("bad", Undecryptable);
+
+        var result = await _sut.GetAllSecretHeaders(CancellationToken.None);
+
+        Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
+        AssertOneSkipWarning("Secret header bad cannot be decrypted and is not in the list");
+    }
+
+    [Test]
+    public async Task GetAllSecretHeaders_DatabaseErrorInOneHeader_GoesUp()
+    {
+        await InsertSecretHeader("h1", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        var conn = await _factory.CreateOpenConnection();
+        await conn.ExecuteAsync("DROP TABLE [SecretApplications]");
+
+        Assert.ThrowsAsync<SqliteException>(() => _sut.GetAllSecretHeaders(CancellationToken.None));
+        Assert.That(_logger.Entries, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetAllSecretHeaders_CancelDuringTheReads_GoesUp()
+    {
+        await InsertSecretHeader("h1", EncryptionHandler.Encrypt("{}", EncryptionKey));
+        using var request = new CancellationTokenSource();
+        await CancelWhenRead("SecretApplications", "SELECT [Id] AS [SecretId], cancel_request() AS [ApplicationId] FROM [Secrets]", request);
+
+        Assert.CatchAsync<OperationCanceledException>(() => _sut.GetAllSecretHeaders(request.Token));
+        Assert.That(request.IsCancellationRequested, Is.True, "the cancel must come during the reads");
+        Assert.That(_logger.Entries, Is.Empty);
+    }
 
     [Test]
     public async Task GetAllSecretHeaders_ReturnsNonDeleted()
