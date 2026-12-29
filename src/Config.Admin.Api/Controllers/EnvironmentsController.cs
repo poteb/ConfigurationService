@@ -73,6 +73,11 @@ public class EnvironmentsController : ControllerBase
             _logger.LogInformation("Environment {EnvironmentId} inserted", environment.Id);
             return Ok();
         }
+        catch (EntityNameException ex)
+        {
+            _logger.LogInformation("Environment {EnvironmentId} refused: name {Reason}", environment.Id, ex.Kind);
+            return this.NameRefused(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to insert environment");

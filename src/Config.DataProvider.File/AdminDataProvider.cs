@@ -185,7 +185,16 @@ public class AdminDataProvider : IAdminDataProvider
     
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
     {
-        await _fileHandler.WriteEnvironmentContent(environment.Id, JsonConvert.SerializeObject(environment), cancellationToken);
+        // No lock here (legacy provider): two saves at the same time can still store the same name.
+        var stored = (await GetEnvironments(cancellationToken)).Select(s => (s.Id, (string?)s.Name)).ToList();
+        var existing = stored.Select(s => s.Id).FirstOrDefault(id => id == environment.Id);
+        var toStore = new Environment
+        {
+            Id = environment.Id,
+            Name = EntityNames.CheckEnvironment(existing, environment.Name, stored),
+            AgentsMayWrite = environment.AgentsMayWrite
+        };
+        await _fileHandler.WriteEnvironmentContent(environment.Id, JsonConvert.SerializeObject(toStore), cancellationToken);
     }
 
     public Task DeleteEnvironment(string id, CancellationToken cancellationToken)
@@ -211,7 +220,15 @@ public class AdminDataProvider : IAdminDataProvider
 
     public async Task UpsertApplication(Application application, CancellationToken cancellationToken)
     {
-        await _fileHandler.WriteApplicationContent(application.Id, JsonConvert.SerializeObject(application), cancellationToken);
+        // No lock here (legacy provider): two saves at the same time can still store the same name.
+        var stored = (await GetApplications(cancellationToken)).Select(s => (s.Id, (string?)s.Name)).ToList();
+        var existing = stored.Select(s => s.Id).FirstOrDefault(id => id == application.Id);
+        var toStore = new Application
+        {
+            Id = application.Id,
+            Name = EntityNames.CheckApplication(existing, application.Name, stored)
+        };
+        await _fileHandler.WriteApplicationContent(application.Id, JsonConvert.SerializeObject(toStore), cancellationToken);
     }
 
     public Task DeleteApplication(string id, CancellationToken cancellationToken)

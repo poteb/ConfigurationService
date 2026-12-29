@@ -57,6 +57,11 @@ public class ApplicationsController : ControllerBase
             _logger.LogInformation("Application {ApplicationId} inserted", application.Id);
             return Ok();
         }
+        catch (EntityNameException ex)
+        {
+            _logger.LogInformation("Application {ApplicationId} refused: name {Reason}", application.Id, ex.Kind);
+            return this.NameRefused(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to insert application");
