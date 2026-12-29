@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Reflection;
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using pote.Config.DataProvider.Interfaces;
@@ -18,13 +19,15 @@ public class AdminDataProvider : IAdminDataProvider
     private readonly IEnvironmentDataAccess _environmentDataAccess;
     private readonly EncryptionSettings _encryptionSettings;
     private readonly DataProvider _dataProvider;
+    private readonly ILogger<AdminDataProvider> _logger;
 
-    public AdminDataProvider(SqlConnectionFactory connectionFactory, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings)
+    public AdminDataProvider(SqlConnectionFactory connectionFactory, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings, ILogger<AdminDataProvider> logger)
     {
         _connectionFactory = connectionFactory;
         _applicationDataAccess = applicationDataAccess;
         _environmentDataAccess = environmentDataAccess;
         _encryptionSettings = encryptionSettings;
+        _logger = logger;
 
         _dataProvider = new DataProvider(connectionFactory, environmentDataAccess, applicationDataAccess, secretDataAccess, encryptionSettings);
     }
@@ -38,27 +41,31 @@ public class AdminDataProvider : IAdminDataProvider
         var result = new List<ConfigurationHeader>();
         foreach (var header in headers)
         {
+            var configurations = (await conn.QueryAsync<Configuration>(
+                new CommandDefinition("SELECT [Id], [HeaderId], [Json], [CreatedUtc], [IsActive], [Deleted], [IsJsonEncrypted] FROM [Configurations] WHERE [HeaderId] = @Id ORDER BY [CreatedUtc] DESC", new { header.Id }, cancellationToken: cancellationToken))).ToList();
+
+            foreach (var config in configurations)
+            {
+                config.Applications = (await conn.QueryAsync<string>(
+                    new CommandDefinition("SELECT [ApplicationId] FROM [ConfigurationApplications] WHERE [ConfigurationId] = @ConfigId", new { ConfigId = config.Id }, cancellationToken: cancellationToken))).ToList();
+                config.Environments = (await conn.QueryAsync<string>(
+                    new CommandDefinition("SELECT [EnvironmentId] FROM [ConfigurationEnvironments] WHERE [ConfigurationId] = @ConfigId", new { ConfigId = config.Id }, cancellationToken: cancellationToken))).ToList();
+            }
+
+            header.Configurations = configurations;
+            // Only the decryption is in the try: a database error or a cancel must not give an incomplete list.
             try
             {
-                var configurations = (await conn.QueryAsync<Configuration>(
-                    new CommandDefinition("SELECT [Id], [HeaderId], [Json], [CreatedUtc], [IsActive], [Deleted], [IsJsonEncrypted] FROM [Configurations] WHERE [HeaderId] = @Id ORDER BY [CreatedUtc] DESC", new { header.Id }, cancellationToken: cancellationToken))).ToList();
-
-                foreach (var config in configurations)
-                {
-                    config.Applications = (await conn.QueryAsync<string>(
-                        new CommandDefinition("SELECT [ApplicationId] FROM [ConfigurationApplications] WHERE [ConfigurationId] = @ConfigId", new { ConfigId = config.Id }, cancellationToken: cancellationToken))).ToList();
-                    config.Environments = (await conn.QueryAsync<string>(
-                        new CommandDefinition("SELECT [EnvironmentId] FROM [ConfigurationEnvironments] WHERE [ConfigurationId] = @ConfigId", new { ConfigId = config.Id }, cancellationToken: cancellationToken))).ToList();
-                }
-
-                header.Configurations = configurations;
                 EncryptionHandler.Decrypt(header.Configurations, _encryptionSettings.JsonEncryptionKey);
-                result.Add(header);
             }
             catch (Exception)
             {
-                /* skip broken headers */
+                // Without the exception: its text can hold content.
+                _logger.LogWarning("Configuration header {HeaderId} cannot be decrypted and is not in the list", header.Id);
+                continue;
             }
+
+            result.Add(header);
         }
 
         return result;
@@ -677,27 +684,31 @@ public class AdminDataProvider : IAdminDataProvider
         var result = new List<SecretHeader>();
         foreach (var header in headers)
         {
+            var secrets = (await conn.QueryAsync<Secret>(
+                new CommandDefinition("SELECT [Id], [HeaderId], [Value], [ValueType], [CreatedUtc], [IsActive], [Deleted] FROM [Secrets] WHERE [HeaderId] = @Id ORDER BY [CreatedUtc] DESC", new { header.Id }, cancellationToken: cancellationToken))).ToList();
+
+            foreach (var secret in secrets)
+            {
+                secret.Applications = (await conn.QueryAsync<string>(
+                    new CommandDefinition("SELECT [ApplicationId] FROM [SecretApplications] WHERE [SecretId] = @SecretId", new { SecretId = secret.Id }, cancellationToken: cancellationToken))).ToList();
+                secret.Environments = (await conn.QueryAsync<string>(
+                    new CommandDefinition("SELECT [EnvironmentId] FROM [SecretEnvironments] WHERE [SecretId] = @SecretId", new { SecretId = secret.Id }, cancellationToken: cancellationToken))).ToList();
+            }
+
+            header.Secrets = secrets;
+            // Only the decryption is in the try: a database error or a cancel must not give an incomplete list.
             try
             {
-                var secrets = (await conn.QueryAsync<Secret>(
-                    new CommandDefinition("SELECT [Id], [HeaderId], [Value], [ValueType], [CreatedUtc], [IsActive], [Deleted] FROM [Secrets] WHERE [HeaderId] = @Id ORDER BY [CreatedUtc] DESC", new { header.Id }, cancellationToken: cancellationToken))).ToList();
-
-                foreach (var secret in secrets)
-                {
-                    secret.Applications = (await conn.QueryAsync<string>(
-                        new CommandDefinition("SELECT [ApplicationId] FROM [SecretApplications] WHERE [SecretId] = @SecretId", new { SecretId = secret.Id }, cancellationToken: cancellationToken))).ToList();
-                    secret.Environments = (await conn.QueryAsync<string>(
-                        new CommandDefinition("SELECT [EnvironmentId] FROM [SecretEnvironments] WHERE [SecretId] = @SecretId", new { SecretId = secret.Id }, cancellationToken: cancellationToken))).ToList();
-                }
-
-                header.Secrets = secrets;
                 EncryptionHandler.Decrypt(header.Secrets, _encryptionSettings.JsonEncryptionKey);
-                result.Add(header);
             }
             catch (Exception)
             {
-                /* skip broken headers */
+                // Without the exception: its text can hold content.
+                _logger.LogWarning("Secret header {HeaderId} cannot be decrypted and is not in the list", header.Id);
+                continue;
             }
+
+            result.Add(header);
         }
 
         return result;

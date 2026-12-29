@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NUnit.Framework;
 using pote.Config.Admin.Api.Changes;
@@ -61,7 +62,7 @@ public class ConfigurationChangeServiceTests
     private sealed class HookedProvider : SqliteAdminDataProvider
     {
         public HookedProvider(SqlConnectionFactory factory) : base(factory, new ApplicationDataAccess(factory), new EnvironmentDataAccess(factory),
-            new SecretDataAccess(factory), new EncryptionSettings { JsonEncryptionKey = EncryptionKey })
+            new SecretDataAccess(factory), new EncryptionSettings { JsonEncryptionKey = EncryptionKey }, NullLogger<AdminDataProvider>.Instance)
         {
         }
 

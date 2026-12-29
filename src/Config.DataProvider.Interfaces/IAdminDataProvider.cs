@@ -5,7 +5,10 @@ namespace pote.Config.DataProvider.Interfaces;
 
 public interface IAdminDataProvider : IDataProvider
 {
-    /// <summary>Returns all configurations (without history)</summary>
+    /// <summary>
+    /// Returns all configurations (without history). A header whose content cannot be decrypted (or parsed, in the file
+    /// provider) is left out, with a warning in the log. Every other error, and a cancel, goes to the caller.
+    /// </summary>
     Task<List<ConfigurationHeader>> GetAllConfigurationHeaders(CancellationToken cancellationToken);
     /// <summary>Returns a configuration (with its history)</summary>
     Task<ConfigurationHeader> GetConfiguration(string id, CancellationToken cancellationToken, bool includeHistory = true);
@@ -36,7 +39,7 @@ public interface IAdminDataProvider : IDataProvider
 
     /// <summary>
     /// The ids of all live (not deleted) headers, read without their sections. Compared with
-    /// <see cref="GetAllConfigurationHeaders"/>, which skips a header it cannot read.
+    /// <see cref="GetAllConfigurationHeaders"/>, which skips a header it cannot decrypt.
     /// </summary>
     Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken);
 
@@ -74,6 +77,7 @@ public interface IAdminDataProvider : IDataProvider
 
     Task InsertSecret(SecretHeader header, CancellationToken cancellationToken);
     Task DeleteSecret(string id, CancellationToken cancellationToken);
+    /// <summary>Returns all secrets with their values. Skips a header by the same rule as <see cref="GetAllConfigurationHeaders"/>.</summary>
     Task<List<SecretHeader>> GetAllSecretHeaders(CancellationToken cancellationToken);
     Task<SecretHeader> GetSecret(string id, CancellationToken cancellationToken, bool includeHistory = true);
 }

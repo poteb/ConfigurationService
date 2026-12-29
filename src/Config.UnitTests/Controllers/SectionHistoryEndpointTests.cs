@@ -11,6 +11,7 @@ using NUnit.Framework;
 using pote.Config.Admin.Api.Controllers;
 using pote.Config.Admin.Api.Model.RequestResponse;
 using pote.Config.DataProvider.Interfaces;
+using pote.Config.DataProvider.SqlServer;
 using pote.Config.DbModel;
 using pote.Config.Encryption;
 using pote.Config.Shared;
@@ -43,7 +44,7 @@ public class SectionHistoryEndpointTests
         environments.GetEnvironments(Arg.Any<CancellationToken>()).Returns(new List<DbModel.Environment> { new() { Id = "env1", Name = "Test02" } });
 
         _provider = new SqliteAdminDataProvider(_factory, applications, environments, Substitute.For<ISecretDataAccess>(),
-            new EncryptionSettings { JsonEncryptionKey = "detteErEnVildtGodEncryptionKey11" });
+            new EncryptionSettings { JsonEncryptionKey = "detteErEnVildtGodEncryptionKey11" }, Substitute.For<ILogger<AdminDataProvider>>());
         _controller = new ConfigurationsController(Substitute.For<ILogger<ConfigurationsController>>(), _provider,
             new MemoryCache(new MemoryCacheOptions()), Substitute.For<IAuditLogHandler>());
     }
