@@ -29,7 +29,7 @@ Approved by Paw, 2026-12-29:
 - Reviewer check, 2026-12-29: Codex CLI is signed in with ChatGPT, newest Astra id `gpt-6.3-astra`. The session does not run in T3 Code.
 - Duplicate query (read only, tested on LocalDB): given to Paw, who runs it in test and prod.
 
-- The result of the query before the deploy is the baseline for the prod proof: not run yet.
+- Baseline for the prod proof, 2026-12-29: Paw ran the query. Paw's words: "I ran the query, there are no duplicates."
 - AI plan review by Opus, 2026-12-29: 8 findings, all accepted (table in the plan).
 - Hand-over to DARK-66: its page sends only changed rows with deletes first, which fits this rule.
 
