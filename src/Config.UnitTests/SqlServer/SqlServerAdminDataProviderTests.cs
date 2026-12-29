@@ -56,14 +56,12 @@ public class SqlServerAdminDataProviderTests
         _factory.Dispose();
     }
 
-    /// <summary>One warning with the id only: no name, no content, no exception.</summary>
-    private void AssertOneSkipWarning(string id, params string[] hidden)
+    /// <summary>One warning with exactly this text (the id, and no name, content or exception text) and no exception.</summary>
+    private void AssertOneSkipWarning(string expectedMessage)
     {
         var (level, message, exception) = _logger.Entries.Single();
         Assert.That(level, Is.EqualTo(LogLevel.Warning));
-        Assert.That(message, Does.Contain(id));
-        foreach (var text in hidden)
-            Assert.That(message, Does.Not.Contain(text));
+        Assert.That(message, Is.EqualTo(expectedMessage));
         Assert.That(exception, Is.Null);
     }
 
@@ -98,7 +96,7 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetAllConfigurationHeaders(CancellationToken.None);
 
         Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
-        AssertOneSkipWarning("bad", "NameOf", Undecryptable);
+        AssertOneSkipWarning("Configuration header bad cannot be decrypted and is not in the list");
     }
 
     [Test]
@@ -1912,7 +1910,7 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetAllSecretHeaders(CancellationToken.None);
 
         Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
-        AssertOneSkipWarning("bad", "NameOf", Undecryptable);
+        AssertOneSkipWarning("Secret header bad cannot be decrypted and is not in the list");
     }
 
     [Test]

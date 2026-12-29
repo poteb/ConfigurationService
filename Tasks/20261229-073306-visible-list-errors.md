@@ -23,5 +23,14 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
 - Human plan review, 2026-12-29. Question: "Do you approve the DARK-65 plan?" (the question named the `.txt` rule as added scope). Paw: "Approve", which includes the TeamCity build for the branch.
 - Proof, local, on the old loops: all 16 new tests failed, and the changed `GetLiveHeaderIds_AreTheFileNames` too, each for the expected reason (no warning, nothing thrown, or a stray file read).
 - Proof, local, with the fix: 952 passed, 0 failed (936 + 16 new). `dotnet build src/Config.sln`: 0 errors.
+- PR: https://github.com/poteb/ConfigurationService/pull/238. TeamCity gate: Build Admin Api #121 green on 5f10e3b. A new build is needed after the fixes below.
+- AI PR review (shared step 3) of 5f10e3b, Opus and Astra (`gpt-6.3-astra`): 0 blockers, 2 should-fix, all accepted:
+
+  | Finding | By | Result |
+  |---|---|---|
+  | should-fix: `h1.old.txt` (also `h1..txt`, `.txt`) gives an id that the file handler reads as another file, so the list can fail permanently | Opus, Astra | Fixed: only ids with no dot. The tests failed before the fix |
+  | should-fix: the warning tests would pass with exception text in the message | Astra | Fixed: the tests compare the exact message |
+
+- After the fixes: full run 952 passed, 0 failed.
 
 ## Questions

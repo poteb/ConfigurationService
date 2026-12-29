@@ -173,9 +173,14 @@ public class AdminDataProvider : IAdminDataProvider
         return Task.FromResult(HeaderIds(_fileHandler.GetConfigurationFiles()).ToList());
     }
 
-    /// <summary>The ids of the header files. Another file in the folder is not a header: only <c>.txt</c> files are read.</summary>
+    /// <summary>
+    /// The ids of the header files. Another file in the folder is not a header: the file handler reads and writes only
+    /// <c>id.txt</c>, and it replaces an extension in the id, so it cannot read <c>id.old.txt</c>.
+    /// </summary>
     private static IEnumerable<string> HeaderIds(IEnumerable<string> files) =>
-        files.Where(f => Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase)).Select(f => Path.GetFileNameWithoutExtension(f));
+        files.Where(f => Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase))
+            .Select(f => Path.GetFileNameWithoutExtension(f))
+            .Where(id => id.Length > 0 && !id.Contains('.'));
 
     
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)

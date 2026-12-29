@@ -53,14 +53,12 @@ public class FileAdminDataProviderTests
             _logger);
     }
 
-    /// <summary>One warning with the id only: no name, no content, no exception.</summary>
-    private void AssertOneSkipWarning(string id, params string[] hidden)
+    /// <summary>One warning with exactly this text (the id, and no name, content or exception text) and no exception.</summary>
+    private void AssertOneSkipWarning(string expectedMessage)
     {
         var (level, message, exception) = _logger.Entries.Single();
         Assert.That(level, Is.EqualTo(LogLevel.Warning));
-        Assert.That(message, Does.Contain(id));
-        foreach (var text in hidden)
-            Assert.That(message, Does.Not.Contain(text));
+        Assert.That(message, Is.EqualTo(expectedMessage));
         Assert.That(exception, Is.Null);
     }
 
@@ -240,7 +238,7 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetAllConfigurationHeaders(CancellationToken.None);
 
         Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
-        AssertOneSkipWarning("bad", "NameOf", Undecryptable);
+        AssertOneSkipWarning("Configuration header bad cannot be read or decrypted and is not in the list");
     }
 
     [Test]
@@ -250,7 +248,7 @@ public class FileAdminDataProviderTests
         _fileHandler.GetConfigurationContent("bad", Arg.Any<CancellationToken>()).Returns("{ hunter2");
 
         Assert.That(await _sut.GetAllConfigurationHeaders(CancellationToken.None), Is.Empty);
-        AssertOneSkipWarning("bad", "hunter2");
+        AssertOneSkipWarning("Configuration header bad cannot be read or decrypted and is not in the list");
     }
 
     [Test]
@@ -279,9 +277,9 @@ public class FileAdminDataProviderTests
     }
 
     [Test]
-    public async Task GetAllConfigurationHeaders_AFileWithoutTheTxtExtension_IsNotRead()
+    public async Task GetAllConfigurationHeaders_AFileThatIsNotAHeader_IsNotRead()
     {
-        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/h1.bak" });
+        _fileHandler.GetConfigurationFiles().Returns(new[] { "/configs/h1.bak", "/configs/h1.old.txt", "/configs/h1..txt", "/configs/.txt" });
 
         Assert.That(await _sut.GetAllConfigurationHeaders(CancellationToken.None), Is.Empty);
         await _fileHandler.DidNotReceiveWithAnyArgs().GetConfigurationContent(default!, default);
@@ -476,7 +474,7 @@ public class FileAdminDataProviderTests
     [Test]
     public async Task GetLiveHeaderIds_AreTheFileNames()
     {
-        _fileHandler.GetConfigurationFiles().Returns(new[] { @"c:\config\h1.txt", @"c:\config\h2.txt", @"c:\config\stray.bak" });
+        _fileHandler.GetConfigurationFiles().Returns(new[] { @"c:\config\h1.txt", @"c:\config\h2.txt", @"c:\config\stray.bak", @"c:\config\h1.old.txt", @"c:\config\h1..txt", @"c:\config\.txt" });
 
         var ids = await _sut.GetLiveHeaderIds(CancellationToken.None);
 
@@ -878,7 +876,7 @@ public class FileAdminDataProviderTests
         var result = await _sut.GetAllSecretHeaders(CancellationToken.None);
 
         Assert.That(result.Select(h => h.Id), Is.EqualTo(new[] { "good" }));
-        AssertOneSkipWarning("bad", "NameOf", Undecryptable);
+        AssertOneSkipWarning("Secret header bad cannot be read or decrypted and is not in the list");
     }
 
     [Test]
@@ -888,7 +886,7 @@ public class FileAdminDataProviderTests
         _fileHandler.GetSecretContent("bad", Arg.Any<CancellationToken>()).Returns("{ hunter2");
 
         Assert.That(await _sut.GetAllSecretHeaders(CancellationToken.None), Is.Empty);
-        AssertOneSkipWarning("bad", "hunter2");
+        AssertOneSkipWarning("Secret header bad cannot be read or decrypted and is not in the list");
     }
 
     [Test]
@@ -917,9 +915,9 @@ public class FileAdminDataProviderTests
     }
 
     [Test]
-    public async Task GetAllSecretHeaders_AFileWithoutTheTxtExtension_IsNotRead()
+    public async Task GetAllSecretHeaders_AFileThatIsNotAHeader_IsNotRead()
     {
-        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/h1.bak" });
+        _fileHandler.GetSecretFiles().Returns(new[] { "/secrets/h1.bak", "/secrets/h1.old.txt", "/secrets/h1..txt", "/secrets/.txt" });
 
         Assert.That(await _sut.GetAllSecretHeaders(CancellationToken.None), Is.Empty);
         await _fileHandler.DidNotReceiveWithAnyArgs().GetSecretContent(default!, default);

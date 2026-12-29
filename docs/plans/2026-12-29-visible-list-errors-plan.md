@@ -28,7 +28,7 @@ Four loops catch every exception of a header and skip the header, with no log li
 | Cancel | Goes up |
 | Database error (timeout, lost connection) | Goes up |
 | File provider: the file cannot be read (locked, no access, moved or deleted since the listing) | Goes up |
-| File provider: a file in the folder without the `.txt` extension | Not a header: not in the list, no warning |
+| File provider: a file in the folder that is not `<id>.txt` (`x.bak`, `x.old.txt`) | Not a header: not in the list, no warning |
 
 The warning has the header id only: no name, no JSON, no secret value, no exception object or text.
 
