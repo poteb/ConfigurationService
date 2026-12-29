@@ -189,12 +189,6 @@ public class FileHandler : IFileHandler
         return await System.IO.File.ReadAllTextAsync(file, cancellationToken);
     }
     
-    public async Task SaveApiKeys(string apiKeys, CancellationToken cancellationToken)
-    {
-        var file = Path.Combine(_settingsDir, "apikeys.json");
-        await System.IO.File.WriteAllTextAsync(file, apiKeys, cancellationToken);
-    }
-
     public string[] GetSecretFiles()
     {
         return Directory.GetFiles(_secretsDir);

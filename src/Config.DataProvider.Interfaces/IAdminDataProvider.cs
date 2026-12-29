@@ -75,7 +75,22 @@ public interface IAdminDataProvider : IDataProvider
     /// <summary>Saves the settings under the write lock.</summary>
     Task SaveSettings(Settings settings, CancellationToken cancellationToken);
     
-    Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken);
+    /// <summary>The names and versions of all API keys, without the keys.</summary>
+    Task<List<ApiKeyInfo>> GetApiKeyInfos(CancellationToken cancellationToken);
+    /// <summary>One API key by its exact name; <c>null</c> when it is not stored.</summary>
+    Task<ApiKeyValue?> GetApiKey(string name, CancellationToken cancellationToken);
+    /// <summary>
+    /// Adds one API key in one transaction: write lock, checks, insert, <paramref name="audit"/>, commit. The name and the key
+    /// are stored trimmed. Throws <see cref="EntityNameException"/> or <see cref="ApiKeyException"/> when it is refused.
+    /// </summary>
+    Task<ApiKeyInfo> AddApiKey(string name, string key, ApiKeyAudit audit, CancellationToken cancellationToken);
+    /// <summary>
+    /// Changes the name, the key or both of one API key; <c>null</c> stays as it is stored. Same transaction contract and
+    /// exceptions as <see cref="AddApiKey"/>. Refused as <see cref="ApiKeyErrorKind.Changed"/> when the row is not the loaded one.
+    /// </summary>
+    Task<ApiKeyInfo> ChangeApiKey(string name, string version, string? newName, string? newKey, ApiKeyAudit audit, CancellationToken cancellationToken);
+    /// <summary>Deletes one API key. Same contract as <see cref="ChangeApiKey"/>.</summary>
+    Task DeleteApiKey(string name, string version, ApiKeyAudit audit, CancellationToken cancellationToken);
 
     Task InsertSecret(SecretHeader header, CancellationToken cancellationToken);
     Task DeleteSecret(string id, CancellationToken cancellationToken);

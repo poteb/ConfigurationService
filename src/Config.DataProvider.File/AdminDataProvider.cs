@@ -84,11 +84,14 @@ public class AdminDataProvider : IAdminDataProvider
         return await _dataProvider.GetSecretValue(name, applicationId, applicationId, cancellationToken);
     }
 
-    public async Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken)
-    {
-        EncryptionHandler.Encrypt(apiKeys, _encryptionSettings.JsonEncryptionKey);
-        await _fileHandler.SaveApiKeys(JsonConvert.SerializeObject(apiKeys), cancellationToken);
-    }
+    // The Admin API does not start with this provider (UserDataAccess); Config.Api reads the keys with GetApiKeys.
+    private static NotSupportedException ApiKeysNotSupported() => new("The file data provider does not support the administration of API keys.");
+
+    public Task<List<ApiKeyInfo>> GetApiKeyInfos(CancellationToken cancellationToken) => throw ApiKeysNotSupported();
+    public Task<ApiKeyValue?> GetApiKey(string name, CancellationToken cancellationToken) => throw ApiKeysNotSupported();
+    public Task<ApiKeyInfo> AddApiKey(string name, string key, ApiKeyAudit audit, CancellationToken cancellationToken) => throw ApiKeysNotSupported();
+    public Task<ApiKeyInfo> ChangeApiKey(string name, string version, string? newName, string? newKey, ApiKeyAudit audit, CancellationToken cancellationToken) => throw ApiKeysNotSupported();
+    public Task DeleteApiKey(string name, string version, ApiKeyAudit audit, CancellationToken cancellationToken) => throw ApiKeysNotSupported();
 
     /// <summary>File history has no row ids: every entry has <c>Id = 0</c> and no <c>CreatedUtc</c>.</summary>
     public async Task<List<HeaderHistoryEntry>> GetHeaderHistory(string id, int page, int pageSize, CancellationToken cancellationToken)

@@ -161,10 +161,11 @@ public class TestDataProvider : IAdminDataProvider
         throw new System.NotImplementedException();
     }
 
-    public Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken)
-    {
-        throw new System.NotImplementedException();
-    }
+    public Task<List<ApiKeyInfo>> GetApiKeyInfos(CancellationToken cancellationToken) => throw new System.NotImplementedException();
+    public Task<ApiKeyValue?> GetApiKey(string name, CancellationToken cancellationToken) => throw new System.NotImplementedException();
+    public Task<ApiKeyInfo> AddApiKey(string name, string key, ApiKeyAudit audit, CancellationToken cancellationToken) => throw new System.NotImplementedException();
+    public Task<ApiKeyInfo> ChangeApiKey(string name, string version, string? newName, string? newKey, ApiKeyAudit audit, CancellationToken cancellationToken) => throw new System.NotImplementedException();
+    public Task DeleteApiKey(string name, string version, ApiKeyAudit audit, CancellationToken cancellationToken) => throw new System.NotImplementedException();
 
     public Task InsertSecret(SecretHeader header, CancellationToken cancellationToken)
     {

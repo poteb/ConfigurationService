@@ -85,6 +85,7 @@ Located in `src/Config.Middleware/`:
 - **Application/Environment scoping**: Configurations can be scoped to specific apps and environments for per-context overrides
 - **Application/environment name**: a new or changed name must not be empty or equal (trimmed, no case) to the name of another row, because a client can send a name in place of an id. The rule is `EntityNames` in `Config.DataProvider.Interfaces`; the SqlServer provider checks it under the write lock (no unique index). A name that does not change is not checked
 - **Color group**: display-only group of an environment (`Environments.ColorGroup`, script 25, `PUT Environments/{id}/color-group`). Read through `IAdminDataProvider.GetEnvironmentColorGroups`, never through `GetEnvironments`: Config.Api calls that on every resolution
+- **API keys (Admin API)**: one call per key (`ApiKeysController`), with the name in the body. The list gives the name and a version (`ApiKeyVersion`, a keyed hash); a write with an old version gives 409. Never put a key in a log line, an error text or an audit row: the audit has names only
 - **Glossary**: `CONTEXT.md` at the repo root is the ubiquitous language; ADRs live in `docs/adr/`
 
 ## Testing

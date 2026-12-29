@@ -429,7 +429,7 @@ public class AdminDataProvider : IAdminDataProvider
 
     /// <summary>
     /// Takes the exclusive configuration write lock for the transaction (released at commit or
-    /// rollback). Every configuration, application, environment, "Agents may write" and settings
+    /// rollback). Every configuration, application, environment, "Agents may write", settings and API key
     /// write takes it first, so writes are serialized; readers are not blocked. Overridden in the
     /// SQLite-backed tests.
     /// </summary>
@@ -594,15 +594,110 @@ public class AdminDataProvider : IAdminDataProvider
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task SaveApiKeys(ApiKeys apiKeys, CancellationToken cancellationToken)
+    public async Task<List<ApiKeyInfo>> GetApiKeyInfos(CancellationToken cancellationToken) =>
+        (await _dataProvider.GetApiKeys(cancellationToken)).Keys.Select(k => new ApiKeyInfo(k.Name, VersionOf(k.Name, k.Key))).ToList();
+
+    public async Task<ApiKeyValue?> GetApiKey(string name, CancellationToken cancellationToken)
     {
-        EncryptionHandler.Encrypt(apiKeys, _encryptionSettings.JsonEncryptionKey);
+        var entry = (await _dataProvider.GetApiKeys(cancellationToken)).Keys.FirstOrDefault(k => k.Name == name);
+        return entry == null ? null : new ApiKeyValue(entry.Key, VersionOf(entry.Name, entry.Key));
+    }
+
+    public async Task<ApiKeyInfo> AddApiKey(string name, string key, ApiKeyAudit audit, CancellationToken cancellationToken)
+    {
         await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
-        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ApiKeys]", transaction: transaction, cancellationToken: cancellationToken));
-        foreach (var key in apiKeys.Keys)
-            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ApiKeys] ([Name], [Key]) VALUES (@Name, @Key)", new { key.Name, key.Key }, transaction, cancellationToken: cancellationToken));
+        var stored = await LockAndReadApiKeys(conn, transaction, cancellationToken);
+
+        var newName = await CheckApiKeyName(conn, transaction, null, name, stored, cancellationToken);
+        var (newKey, encrypted) = CheckApiKeyValue(key);
+        await conn.ExecuteAsync(new CommandDefinition("INSERT INTO [ApiKeys] ([Name], [Key]) VALUES (@Name, @Key)", new { Name = newName, Key = encrypted }, transaction, cancellationToken: cancellationToken));
+
+        await audit(conn, transaction, newName);
         await transaction.CommitAsync(cancellationToken);
+        return new ApiKeyInfo(newName, VersionOf(newName, newKey));
+    }
+
+    public async Task<ApiKeyInfo> ChangeApiKey(string name, string version, string? newName, string? newKey, ApiKeyAudit audit, CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        var stored = await LockAndReadApiKeys(conn, transaction, cancellationToken);
+        var row = FindLoadedApiKey(stored, name, version);
+
+        var nameToStore = newName == null ? row.Name : await CheckApiKeyName(conn, transaction, row.Name, newName, stored, cancellationToken);
+        if (nameToStore == row.Name && newKey == null)
+            throw new ApiKeyException(ApiKeyErrorKind.Invalid, "There is nothing to change.");
+
+        var keyNow = row.Key;
+        // One UPDATE, so the key is never absent. A rename does not touch the stored key.
+        if (newKey == null)
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [ApiKeys] SET [Name] = @NewName WHERE [Name] = @Name", new { row.Name, NewName = nameToStore }, transaction, cancellationToken: cancellationToken));
+        else
+        {
+            (keyNow, var encrypted) = CheckApiKeyValue(newKey);
+            await conn.ExecuteAsync(new CommandDefinition("UPDATE [ApiKeys] SET [Name] = @NewName, [Key] = @Key WHERE [Name] = @Name", new { row.Name, NewName = nameToStore, Key = encrypted }, transaction, cancellationToken: cancellationToken));
+        }
+
+        await audit(conn, transaction, nameToStore);
+        await transaction.CommitAsync(cancellationToken);
+        return new ApiKeyInfo(nameToStore, VersionOf(nameToStore, keyNow));
+    }
+
+    public async Task DeleteApiKey(string name, string version, ApiKeyAudit audit, CancellationToken cancellationToken)
+    {
+        await using var conn = await _connectionFactory.CreateOpenConnection(cancellationToken);
+        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
+        var row = FindLoadedApiKey(await LockAndReadApiKeys(conn, transaction, cancellationToken), name, version);
+
+        await conn.ExecuteAsync(new CommandDefinition("DELETE FROM [ApiKeys] WHERE [Name] = @Name", new { row.Name }, transaction, cancellationToken: cancellationToken));
+
+        await audit(conn, transaction, row.Name);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>The length of <c>ApiKeys.Key</c>, which holds the encrypted text.</summary>
+    private const int MaxEncryptedApiKeyLength = 500;
+
+    private string VersionOf(string name, string key) => ApiKeyVersion.Compute(name, key, _encryptionSettings.JsonEncryptionKey);
+
+    /// <summary>All API keys, decrypted, read under the write lock, so that they stay as they are until the commit.</summary>
+    private async Task<List<ApiKeyEntry>> LockAndReadApiKeys(DbConnection conn, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        await AcquireConfigurationWriteLock(conn, transaction, cancellationToken);
+        var rows = await conn.QueryAsync<ApiKeyEntry>(new CommandDefinition("SELECT [Name], [Key] FROM [ApiKeys]", transaction: transaction, cancellationToken: cancellationToken));
+        return EncryptionHandler.Decrypt(new ApiKeys { Keys = rows.ToList() }, _encryptionSettings.JsonEncryptionKey).Keys;
+    }
+
+    private ApiKeyEntry FindLoadedApiKey(List<ApiKeyEntry> stored, string name, string version)
+    {
+        var row = stored.FirstOrDefault(k => k.Name == name);
+        if (row == null || VersionOf(row.Name, row.Key) != version)
+            throw new ApiKeyException(ApiKeyErrorKind.Changed, $"The API key \"{name}\" was changed or deleted after you loaded it.");
+        return row;
+    }
+
+    private static async Task<string> CheckApiKeyName(DbConnection conn, DbTransaction transaction, string? storedName, string name, List<ApiKeyEntry> stored, CancellationToken cancellationToken)
+    {
+        var result = EntityNames.CheckApiKey(storedName, name, stored.Select(k => k.Name));
+        // The collation of the primary key can find more names equal than the comparison in C#.
+        var same = await conn.QueryFirstOrDefaultAsync<string>(
+            new CommandDefinition("SELECT [Name] FROM [ApiKeys] WHERE [Name] = @Name", new { Name = result }, transaction, cancellationToken: cancellationToken));
+        if (same != null && same != storedName)
+            throw EntityNames.ApiKeyNameTaken(same);
+        return result;
+    }
+
+    private (string Key, string Encrypted) CheckApiKeyValue(string key)
+    {
+        // An HTTP header has no outer spaces, so a key that has them never matches.
+        var trimmed = key.Trim();
+        if (trimmed == "")
+            throw new ApiKeyException(ApiKeyErrorKind.Invalid, "The key must not be empty.");
+        var encrypted = EncryptionHandler.Encrypt(trimmed, _encryptionSettings.JsonEncryptionKey);
+        if (encrypted.Length > MaxEncryptedApiKeyLength)
+            throw new ApiKeyException(ApiKeyErrorKind.Invalid, "The key is too long.");
+        return (trimmed, encrypted);
     }
 
     public async Task InsertSecret(SecretHeader header, CancellationToken cancellationToken)

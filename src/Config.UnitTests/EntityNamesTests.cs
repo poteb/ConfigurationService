@@ -55,6 +55,23 @@ public class EntityNamesTests
     }
 
     [Test]
+    public void ApiKey_TheNameIsTheIdOfTheRow()
+    {
+        var longName = new string('x', 201);
+        var stored = new[] { "shop", "billing ", longName };
+
+        Assert.That(EntityNames.CheckApiKey("shop", "Shop", stored), Is.EqualTo("Shop"));
+        Assert.That(EntityNames.CheckApiKey("billing ", "billing ", stored), Is.EqualTo("billing "));
+        Assert.That(EntityNames.CheckApiKey(longName, longName, stored), Is.EqualTo(longName));
+        Assert.That(EntityNames.CheckApiKey(null, new string('y', 200) + " ", stored), Has.Length.EqualTo(200));
+
+        var taken = Assert.Throws<EntityNameException>(() => EntityNames.CheckApiKey("shop", "Billing", stored))!;
+        Assert.That(taken.Message, Is.EqualTo("An API key named \"billing \" already exists."));
+        var tooLong = Assert.Throws<EntityNameException>(() => EntityNames.CheckApiKey(null, new string('y', 201), stored))!;
+        Assert.That(tooLong.Kind, Is.EqualTo(EntityNameErrorKind.TooLong));
+    }
+
+    [Test]
     public void Environment_HasItsOwnMessage()
     {
         var ex = Assert.Throws<EntityNameException>(() => EntityNames.CheckEnvironment(null, "test", new (string, string?)[] { ("e1", "Test") }))!;

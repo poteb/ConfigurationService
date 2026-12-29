@@ -58,8 +58,22 @@ export function createRowTable<R extends EditRow>() {
 			if (saved.has(row.id)) row.isDeleted = !row.isDeleted;
 			else rows = rows.filter((r) => r.id !== row.id);
 		},
-		/** After a successful write of this row, so that a save that stops half-way knows the rest. */
-		markWritten(id: string) {
+		/**
+		 * The stored key of a row as the server gave it, or undefined to take it off the page. No change for
+		 * the user: the row and what is stored of it get the same key.
+		 */
+		setStoredKey(id: string, key: string | undefined, version?: string) {
+			const row = rows.find((r) => r.id === id);
+			const stored = saved.get(id);
+			if (!row || !stored) return;
+			row.key = key;
+			saved = new Map(saved).set(id, { ...stored, key, version: version ?? stored.version });
+		},
+		/**
+		 * After a successful write of this row, so that a save that stops half-way knows the rest. `stored`
+		 * is what the server says it stored: an old name can have an outer space that must stay.
+		 */
+		markWritten(id: string, stored?: { name: string; version: string }) {
 			const row = rows.find((r) => r.id === id);
 			if (!row) return;
 			const next = new Map(saved);
@@ -67,7 +81,8 @@ export function createRowTable<R extends EditRow>() {
 				next.delete(id);
 				rows = rows.filter((r) => r.id !== id);
 			} else {
-				row.name = row.name.trim();
+				if (stored) Object.assign(row, stored);
+				else row.name = row.name.trim();
 				if (row.key !== undefined) row.key = row.key.trim();
 				next.set(id, $state.snapshot(row) as R);
 			}

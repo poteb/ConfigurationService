@@ -34,6 +34,22 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ApiKeys/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post: {
             parameters: {
                 query?: never;
@@ -43,9 +59,181 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["ApiKeys"];
-                    "text/json": components["schemas"]["ApiKeys"];
-                    "application/*+json": components["schemas"]["ApiKeys"];
+                    "application/json": components["schemas"]["ApiKeyNameRequest"];
+                    "text/json": components["schemas"]["ApiKeyNameRequest"];
+                    "application/*+json": components["schemas"]["ApiKeyNameRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiKeyValueResponse"];
+                        "application/json": components["schemas"]["ApiKeyValueResponse"];
+                        "text/json": components["schemas"]["ApiKeyValueResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ApiKeys/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ApiKeyNameRequest"];
+                    "text/json": components["schemas"]["ApiKeyNameRequest"];
+                    "application/*+json": components["schemas"]["ApiKeyNameRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiKeyValueResponse"];
+                        "application/json": components["schemas"]["ApiKeyValueResponse"];
+                        "text/json": components["schemas"]["ApiKeyValueResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ApiKeys/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["AddApiKeyRequest"];
+                    "text/json": components["schemas"]["AddApiKeyRequest"];
+                    "application/*+json": components["schemas"]["AddApiKeyRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiKeyItem"];
+                        "application/json": components["schemas"]["ApiKeyItem"];
+                        "text/json": components["schemas"]["ApiKeyItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ApiKeys/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ChangeApiKeyRequest"];
+                    "text/json": components["schemas"]["ChangeApiKeyRequest"];
+                    "application/*+json": components["schemas"]["ChangeApiKeyRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiKeyItem"];
+                        "application/json": components["schemas"]["ApiKeyItem"];
+                        "text/json": components["schemas"]["ApiKeyItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ApiKeys/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["DeleteApiKeyRequest"];
+                    "text/json": components["schemas"]["DeleteApiKeyRequest"];
+                    "application/*+json": components["schemas"]["DeleteApiKeyRequest"];
                 };
             };
             responses: {
@@ -1579,18 +1767,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AgentsMayWriteRequest: {
-            value?: boolean;
-        };
-        ApiKeyEntry: {
+        AddApiKeyRequest: {
             name?: string | null;
             key?: string | null;
         };
-        ApiKeys: {
-            keys?: components["schemas"]["ApiKeyEntry"][] | null;
+        AgentsMayWriteRequest: {
+            value?: boolean;
+        };
+        ApiKeyItem: {
+            name?: string | null;
+            version?: string | null;
+        };
+        ApiKeyNameRequest: {
+            name?: string | null;
+        };
+        ApiKeyValueResponse: {
+            key?: string | null;
+            version?: string | null;
         };
         ApiKeysResponse: {
-            apiKeys?: components["schemas"]["ApiKeys"];
+            keys?: components["schemas"]["ApiKeyItem"][] | null;
         };
         Application: {
             id?: string | null;
@@ -1598,6 +1794,12 @@ export interface components {
         };
         ApplicationsResponse: {
             applications?: components["schemas"]["Application"][] | null;
+        };
+        ChangeApiKeyRequest: {
+            name?: string | null;
+            version?: string | null;
+            newName?: string | null;
+            newKey?: string | null;
         };
         ChangePasswordRequest: {
             currentPassword?: string | null;
@@ -1696,6 +1898,10 @@ export interface components {
         CreateUserRequest: {
             username?: string | null;
             password?: string | null;
+        };
+        DeleteApiKeyRequest: {
+            name?: string | null;
+            version?: string | null;
         };
         DependencyGraphResponse: {
             vertices?: components["schemas"]["Vertex"][] | null;
