@@ -1,7 +1,10 @@
-/** A row of a table that the user edits and then saves. Only API keys have a `key`. */
-export type EditRow = { id: string; name: string; key?: string; isDeleted: boolean };
+/**
+ * A row of a table that the user edits and then saves. Only API keys have a `key` and a `version`; a stored key that the
+ * page did not get from the server is undefined, and that is no change.
+ */
+export type EditRow = { id: string; name: string; key?: string; version?: string; isDeleted: boolean };
 /** The row as it is stored. */
-export type SavedRow = { name: string; key?: string };
+export type SavedRow = { name: string; key?: string; version?: string };
 
 /**
  * The name as the server compares it (EntityNames.cs, Parser.cs: invariant culture, no case, no outer
@@ -20,9 +23,9 @@ export type RowState = 'new' | 'changed' | 'deleted' | 'same';
 /** A space at the end alone is no change; a stored name that has one can still be corrected. */
 const sameText = (now: string, saved: string) => now === saved || now.trim() === saved;
 
-const isRenamed = (row: EditRow, saved: SavedRow | undefined) =>
+export const isRenamed = (row: EditRow, saved: SavedRow | undefined) =>
 	!saved || !sameText(row.name, saved.name);
-const isKeyChanged = (row: EditRow, saved: SavedRow | undefined) =>
+export const isKeyChanged = (row: EditRow, saved: SavedRow | undefined) =>
 	row.key !== undefined && (saved?.key === undefined || !sameText(row.key, saved.key));
 
 export function rowState(row: EditRow, saved: SavedRow | undefined): RowState {

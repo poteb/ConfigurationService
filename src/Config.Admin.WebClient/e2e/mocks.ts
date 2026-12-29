@@ -101,6 +101,10 @@ export function makeFixtures() {
 		applications: [APP],
 		/** GET ApiKeys, in the order of the server: not sorted. */
 		apiKeys: [{ name: 'dev', key: 'csk_test' }] as MockApiKey[],
+		/** The calls that ask for a key, as "show dev" or "copy dev". */
+		keyRequests: [] as string[],
+		/** When set, the answer with a key waits for it. */
+		keyAnswer: undefined as Promise<void> | undefined,
 		/** GET DependencyGraph: who references whom. */
 		dependencyEdges: [] as MockEdge[],
 		/** When set, GET DependencyGraph fails. */
@@ -137,6 +141,19 @@ export function makeFixtures() {
 }
 
 export type MockApiKey = { name: string; key: string };
+type MockApiKeyCall = {
+	name: string;
+	version?: string;
+	key?: string;
+	newName?: string | null;
+	newKey?: string | null;
+};
+/** Another text for another name or key, and without the key in it. */
+const keyVersion = ({ name, key }: MockApiKey) => {
+	let hash = 0;
+	for (const char of `${name.length}:${name}${key}`) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+	return `v${hash}`;
+};
 
 export type MockUser = {
 	id: string;
@@ -600,16 +617,48 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			fixtures.encryptAllJson = body.encryptAllJson;
 			return json({});
 		}
+		// As the server: names and versions in the list, one call for each key, a refusal for an old version.
 		if (path === '/ApiKeys' && method === 'GET')
-			return json({ apiKeys: { keys: fixtures.apiKeys } });
-		if (path === '/ApiKeys' && method === 'POST') {
-			// As the server: the full list is replaced in one transaction; the name is the primary key.
-			const { keys } = route.request().postDataJSON() as { keys: MockApiKey[] };
-			fixtures.writes.push({ request: 'POST /ApiKeys', body: { keys } });
-			if (new Set(keys.map((k) => k.name.trimEnd().toLowerCase())).size < keys.length)
-				return json({ detail: 'Violation of PRIMARY KEY constraint' }, 500);
-			fixtures.apiKeys = keys;
-			return json({});
+			return json({ keys: fixtures.apiKeys.map((k) => ({ name: k.name, version: keyVersion(k) })) });
+		const keyCall = /^\/ApiKeys\/(show|copy|add|change|delete)$/.exec(path)?.[1];
+		if (keyCall && method === 'POST') {
+			const body = route.request().postDataJSON() as MockApiKeyCall;
+			const row = fixtures.apiKeys.find((k) => k.name === body.name);
+			const refused = (status: number, message: string) => json({ errors: [message] }, status);
+			const changed = `The API key "${body.name}" was changed or deleted after you loaded it.`;
+			if (keyCall === 'show' || keyCall === 'copy') {
+				fixtures.keyRequests.push(`${keyCall} ${body.name}`);
+				// The key at the time of the request, also when the answer is late.
+				const answer = row && { key: row.key, version: keyVersion(row) };
+				await fixtures.keyAnswer;
+				if (!answer) return refused(404, `The API key "${body.name}" does not exist any more.`);
+				return json(answer);
+			}
+			fixtures.writes.push({ request: `POST ${path}`, body });
+			if (keyCall !== 'add' && (!row || keyVersion(row) !== body.version)) return refused(409, changed);
+			if (keyCall === 'delete') {
+				fixtures.apiKeys = fixtures.apiKeys.filter((k) => k !== row);
+				return json(undefined);
+			}
+			// Only a new or changed name is trimmed and checked; a name or key that is not sent stays.
+			let name = keyCall === 'add' ? body.name : (body.newName ?? body.name);
+			if (keyCall === 'add' || name !== body.name) {
+				name = name.trim();
+				if (name === '') return refused(400, 'The name must not be empty.');
+				const same = (k: MockApiKey) => k.name.trim().toUpperCase() === name.toUpperCase();
+				const other = fixtures.apiKeys.find((k) => k !== row && same(k));
+				if (keyCall === 'add' && row) return refused(409, `An API key named "${row.name}" already exists.`);
+				if (other) return refused(409, `An API key named "${other.name}" already exists.`);
+			}
+			const key = keyCall === 'add' ? body.key : body.newKey;
+			if (key != null && key.trim() === '') return refused(400, 'The key must not be empty.');
+			if (key != null && key.trim().length > 367) return refused(400, 'The key is too long.');
+			if (keyCall === 'change' && key == null && name === body.name)
+				return refused(400, 'There is nothing to change.');
+			const stored = { name, key: key?.trim() ?? row?.key ?? '' };
+			if (keyCall === 'add') fixtures.apiKeys.push(stored);
+			else fixtures.apiKeys = fixtures.apiKeys.map((k) => (k === row ? stored : k));
+			return json({ name, version: keyVersion(stored) });
 		}
 		if (path === '/DependencyGraph') {
 			fixtures.dependencyGraphRequests++;

@@ -9,7 +9,6 @@ export type ApiSecretHeader = S['SecretHeader'];
 export type ApiSecret = S['Secret'];
 export type ApiApplication = S['Application'];
 export type ApiEnvironment = S['Environment'];
-export type ApiKeys = S['ApiKeys'];
 export type ApiSettings = S['Settings'];
 export type ConfigurationsResponse = S['ConfigurationsResponse'];
 export type ConfigurationResponse = S['ConfigurationResponse'];
@@ -18,6 +17,9 @@ export type SecretResponse = S['SecretResponse'];
 export type ApplicationsResponse = S['ApplicationsResponse'];
 export type EnvironmentsResponse = S['EnvironmentsResponse'];
 export type ApiKeysResponse = S['ApiKeysResponse'];
+export type ApiKeyItem = S['ApiKeyItem'];
+export type ApiKeyValueResponse = S['ApiKeyValueResponse'];
+export type ChangeApiKeyRequest = S['ChangeApiKeyRequest'];
 export type SettingsResponse = S['SettingsResponse'];
 export type HeaderHistoryResponse = S['HeaderHistoryResponse'];
 export type ConfigurationHistoryResponse = S['ConfigurationHistoryResponse'];
@@ -107,7 +109,18 @@ export const getSettings = (): Promise<ApiResult<SettingsResponse>> => getJson('
 export const saveSettings = (settings: ApiSettings): Promise<ApiResult<void>> =>
 	postJson('Settings', settings);
 export const getApiKeys = (): Promise<ApiResult<ApiKeysResponse>> => getJson('ApiKeys');
-export const saveApiKeys = (keys: ApiKeys): Promise<ApiResult<void>> => postJson('ApiKeys', keys);
+/** One key. The server records who asked, with "Show" or "Copy" as the action. */
+export const showApiKey = (name: string): Promise<ApiResult<ApiKeyValueResponse>> =>
+	postJson('ApiKeys/show', { name });
+export const copyApiKey = (name: string): Promise<ApiResult<ApiKeyValueResponse>> =>
+	postJson('ApiKeys/copy', { name });
+export const addApiKey = (name: string, key: string): Promise<ApiResult<ApiKeyItem>> =>
+	postJson('ApiKeys/add', { name, key });
+/** `name` and `version` as they were loaded; `newName` and `newKey` are null when they stay. */
+export const changeApiKey = (request: ChangeApiKeyRequest): Promise<ApiResult<ApiKeyItem>> =>
+	postJson('ApiKeys/change', request);
+export const deleteApiKey = (name: string, version: string): Promise<ApiResult<void>> =>
+	postJson('ApiKeys/delete', { name, version });
 export const getDependencyGraph = (): Promise<ApiResult<DependencyGraphResponse>> =>
 	getJson('DependencyGraph');
 

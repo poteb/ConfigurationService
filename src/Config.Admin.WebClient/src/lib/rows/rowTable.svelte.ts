@@ -58,6 +58,17 @@ export function createRowTable<R extends EditRow>() {
 			if (saved.has(row.id)) row.isDeleted = !row.isDeleted;
 			else rows = rows.filter((r) => r.id !== row.id);
 		},
+		/**
+		 * The stored key of a row as the server gave it, or undefined to take it off the page. No change for
+		 * the user: the row and what is stored of it get the same key.
+		 */
+		setStoredKey(id: string, key: string | undefined, version?: string) {
+			const row = rows.find((r) => r.id === id);
+			const stored = saved.get(id);
+			if (!row || !stored) return;
+			row.key = key;
+			saved = new Map(saved).set(id, { ...stored, key, version: version ?? stored.version });
+		},
 		/** After a successful write of this row, so that a save that stops half-way knows the rest. */
 		markWritten(id: string) {
 			const row = rows.find((r) => r.id === id);

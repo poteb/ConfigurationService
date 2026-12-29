@@ -338,12 +338,29 @@ test.describe('API keys', () => {
 		];
 	});
 
-	test('sorted by name; a save sends the full list and trims only what changed', async ({ page }) => {
+	const keys = (page: Page) => page.getByLabel('Key', { exact: true });
+	const showKey = async (page: Page, row: number, key: string) => {
+		await button(rows(page).nth(row), 'Show').click();
+		await expect(rows(page).nth(row).getByLabel('Key', { exact: true })).toHaveValue(key);
+	};
+	const saveAndDelete = async (page: Page) => {
+		await save(page).click();
+		await button(page.getByRole('dialog'), 'Save and delete').click();
+	};
+	const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+	const otherUser = (name: string, key: string) => {
+		fixtures.apiKeys = fixtures.apiKeys.map((k) => (k.name === name ? { name, key } : k));
+	};
+
+	test('sorted by name with hidden keys; a save sends one call for each change', async ({ page }) => {
 		await page.goto('/ApiKeys');
 		await expectNames(page, ['alpha', 'mid', 'zeta ']);
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+		await expect(keys(page)).toHaveCount(0);
 		await add(page, 'API key', ' new ');
-		await expect(page.getByLabel('Key').first()).toHaveValue(/^csk_.{20,}/);
-		await page.getByLabel('Key').nth(1).fill('csk_a2 ');
+		await expect(keys(page)).toHaveValue(/^csk_.{20,}/);
+		await showKey(page, 1, 'csk_a');
+		await keys(page).nth(1).fill('csk_a2 ');
 		await expect(rows(page).nth(1).getByTestId('row-state')).toHaveText('Key changed');
 		await button(rows(page).nth(2), 'Delete').click();
 		await save(page).click();
@@ -351,31 +368,174 @@ test.describe('API keys', () => {
 		await expect(dialog).toContainText('Applications that use this key can no longer get their configuration.');
 		await button(dialog, 'Save and delete').click();
 		await expectNames(page, ['alpha', 'new', 'zeta ']);
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+		expect(requests()).toEqual(['POST /ApiKeys/delete', 'POST /ApiKeys/change', 'POST /ApiKeys/add']);
+		expect(fixtures.writes[1].body).toMatchObject({ name: 'alpha', newName: null, newKey: 'csk_a2' });
 		expect(fixtures.apiKeys).toEqual([
-			{ name: 'new', key: expect.stringMatching(/^csk_/) },
+			{ name: 'zeta ', key: 'csk_z' },
 			{ name: 'alpha', key: 'csk_a2' },
-			{ name: 'zeta ', key: 'csk_z' }
+			{ name: 'new', key: expect.stringMatching(/^csk_/) }
 		]);
 		await expect(status(page)).toHaveText('');
 	});
 
-	test('a space in a key that counts as not changed is not stored', async ({ page }) => {
+	test('a rename does not send the key; a space in a key is no change', async ({ page }) => {
 		await page.goto('/ApiKeys');
-		await page.getByLabel('Key').first().fill('csk_a ');
+		await showKey(page, 1, 'csk_m');
+		await keys(page).fill('csk_m ');
 		await expect(status(page)).toHaveText('');
 		await names(page).nth(1).fill('mid2');
 		await save(page).click();
 		await expect(page.getByText('API keys saved')).toBeVisible();
-		expect(fixtures.apiKeys).toEqual([
-			{ name: 'alpha', key: 'csk_a' },
-			{ name: 'mid2', key: 'csk_m' },
-			{ name: 'zeta ', key: 'csk_z' }
-		]);
+		expect(fixtures.writes).toHaveLength(1);
+		expect(fixtures.writes[0].body).toMatchObject({ name: 'mid', newName: 'mid2', newKey: null });
+		expect(fixtures.apiKeys[2]).toEqual({ name: 'mid2', key: 'csk_m' });
 	});
 
-	test('an answer without a list is a failed load, not an empty list', async ({ page }) => {
+	test('Show and Hide are no change; Hide takes the key off the page', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await showKey(page, 0, 'csk_a');
+		await expect(status(page)).toHaveText('');
+		await button(rows(page).first(), 'Hide').click();
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+		await showKey(page, 0, 'csk_a');
+		await keys(page).fill('csk_other');
+		await expect(button(rows(page).first(), 'Hide')).toHaveCount(0);
+		expect(fixtures.keyRequests).toEqual(['show alpha', 'show alpha']);
+	});
+
+	test('Copy without Show, and of a key that the page has', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.goto('/ApiKeys');
+		await button(rows(page).nth(1), 'Copy').click();
+		await expect(page.getByText('Key copied to clipboard')).toBeVisible();
+		expect(await clipboard(page)).toBe('csk_m');
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+		await button(rows(page).nth(1), 'Generate new').click();
+		const generated = await keys(page).inputValue();
+		await button(rows(page).nth(1), 'Copy').click();
+		await expect.poll(() => clipboard(page)).toBe(generated);
+		expect(fixtures.keyRequests).toEqual(['copy mid']);
+	});
+
+	test('Show and Copy of a renamed row give its own key', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.goto('/ApiKeys');
+		await button(rows(page).nth(1), 'Delete').click();
+		await names(page).first().fill('mid');
+		await button(rows(page).first(), 'Copy').click();
+		await expect.poll(() => clipboard(page)).toBe('csk_a');
+		await showKey(page, 0, 'csk_a');
+		await expect(names(page).first()).toHaveValue('mid');
+		await saveAndDelete(page);
+		await expectNames(page, ['mid', 'zeta ']);
+		expect(fixtures.keyRequests).toEqual(['copy alpha', 'show alpha']);
+		expect(fixtures.apiKeys).toContainEqual({ name: 'mid', key: 'csk_a' });
+	});
+
+	test('a key that is gone: the message of the server', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await expectNames(page, ['alpha', 'mid', 'zeta ']);
+		fixtures.apiKeys = [];
+		await button(rows(page).first(), 'Show').click();
+		await expect(barAlert(page)).toHaveText('The API key "alpha" does not exist any more.');
+		await button(rows(page).nth(1), 'Copy').click();
+		await expect(barAlert(page)).toHaveText('The API key "mid" does not exist any more.');
+		await expect(page.getByTestId('hidden-key')).toHaveCount(3);
+	});
+
+	test('a refused row does not stop the others; Discard loads the current list', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await button(rows(page).first(), 'Generate new').click();
+		const generated = await keys(page).inputValue();
+		await names(page).nth(1).fill('mid2');
+		await button(rows(page).nth(2), 'Delete').click();
+		otherUser('alpha', 'csk_other');
+		await saveAndDelete(page);
+		await expect(barAlert(page)).toHaveText(
+			'Saved 2 of 3 changes.\nThe API key "alpha" was changed or deleted after you loaded it.\nDiscard changes to load the current list.'
+		);
+		// The edit stays, so that the user can still copy the new key.
+		await expectNames(page, ['alpha', 'mid2']);
+		await expect(keys(page)).toHaveValue(generated);
+		await expect(status(page)).toHaveText('1 unsaved change');
+		expect(fixtures.apiKeys).toEqual([
+			{ name: 'alpha', key: 'csk_other' },
+			{ name: 'mid2', key: 'csk_m' }
+		]);
+
+		await button(page, 'Discard changes').click();
+		await button(page.getByRole('dialog'), 'Discard').click();
+		await expect(status(page)).toHaveText('');
+		await expect(page.getByTestId('hidden-key')).toHaveCount(2);
+		await button(rows(page).first(), 'Generate new').click();
+		await save(page).click();
+		await expect(page.getByText('API keys saved')).toBeVisible();
+	});
+
+	test('a row that was written in a refused save can be changed again', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await button(rows(page).first(), 'Generate new').click();
+		await names(page).nth(1).fill('mid2');
+		otherUser('alpha', 'csk_other');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 1 of 2 changes.');
+		await names(page).nth(1).fill('mid3');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 1 of 2 changes.');
+		expect(fixtures.apiKeys.map((k) => k.name)).toEqual(['zeta ', 'alpha', 'mid3']);
+	});
+
+	test('a late answer of Show does not replace a new key or a newer version', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		let answer = () => {};
+		fixtures.keyAnswer = new Promise((resolve) => (answer = resolve));
+		await button(rows(page).first(), 'Show').click();
+		await button(rows(page).nth(1), 'Show').click();
+		await expect.poll(() => fixtures.keyRequests).toEqual(['show alpha', 'show mid']);
+		await button(rows(page).first(), 'Generate new').click();
+		const generated = await keys(page).inputValue();
+		await names(page).nth(1).fill('mid2');
+		// Alpha is refused, so the list is not loaded again and mid2 keeps its row.
+		otherUser('alpha', 'csk_other');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Saved 1 of 2 changes.');
+		answer();
+		await expect(button(rows(page).nth(1), 'Show')).toBeEnabled();
+		await expect(rows(page).nth(1).getByTestId('hidden-key')).toBeVisible();
+		await expect(keys(page)).toHaveValue(generated);
+		await names(page).nth(1).fill('mid3');
+		await save(page).click();
+		await expect.poll(() => fixtures.apiKeys.map((k) => k.name)).toContain('mid3');
+	});
+
+	test('new keys for two names that differ only in a space are no name swap', async ({ page }) => {
+		fixtures.apiKeys = [
+			{ name: 'a', key: 'csk_1' },
+			{ name: ' a', key: 'csk_2' }
+		];
+		await page.goto('/ApiKeys');
+		await button(rows(page).first(), 'Generate new').click();
+		await button(rows(page).nth(1), 'Generate new').click();
+		await save(page).click();
+		await expect(page.getByText('API keys saved')).toBeVisible();
+		expect(fixtures.apiKeys.map((k) => k.name)).toEqual(['a', ' a']);
+		expect(fixtures.apiKeys.some((k) => ['csk_1', 'csk_2'].includes(k.key))).toBe(false);
+	});
+
+	test('a swap of two names is not sent', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await names(page).first().fill('tmp');
+		await names(page).nth(1).fill('alpha');
+		await names(page).first().fill('mid');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('Two or more rows swap their names.');
+		expect(fixtures.writes).toEqual([]);
+	});
+
+	test('the answer of an older Admin API is a failed load, not an empty list', async ({ page }) => {
 		await page.route('**/localhost:34246/ApiKeys', (route) =>
-			route.fulfill({ json: { apiKeys: { keys: {} } }, headers: { 'Access-Control-Allow-Origin': '*' } })
+			route.fulfill({ json: { apiKeys: { keys: [{ name: 'old', key: 'k' }] } }, headers: { 'Access-Control-Allow-Origin': '*' } })
 		);
 		await page.goto('/ApiKeys');
 		await expect(page.getByText('The Admin API sent no list of API keys.')).toBeVisible();
@@ -394,21 +554,25 @@ test.describe('API keys', () => {
 
 	test('an empty key blocks the save; Generate new repairs it', async ({ page }) => {
 		await page.goto('/ApiKeys');
-		await page.getByLabel('Key').first().fill('');
+		await showKey(page, 0, 'csk_a');
+		await keys(page).fill('');
 		await expect(status(page)).toHaveText('1 unsaved change. Enter a key or generate one');
 		await expect(save(page)).toBeDisabled();
 		await button(rows(page).first(), 'Generate new').click();
 		await expect(save(page)).toBeEnabled();
 	});
 
-	test('a failed save keeps the rows', async ({ page }) => {
-		fixtures.failing.add('POST /ApiKeys');
+	test('a server error stops the save and keeps the rest', async ({ page }) => {
+		fixtures.failing.add('POST /ApiKeys/add');
 		await page.goto('/ApiKeys');
 		await add(page, 'API key', 'new');
+		await add(page, 'API key', 'new2');
+		await button(rows(page).nth(2), 'Generate new').click();
 		await save(page).click();
-		await expect(barAlert(page)).toContainText('The API keys were not saved.');
-		await expectNames(page, ['new', 'alpha', 'mid', 'zeta ']);
-		await expect(status(page)).toHaveText('1 unsaved change');
+		await expect(barAlert(page)).toHaveText('Saved 1 of 3 changes.\nThe Admin API returned HTTP 500');
+		await expectNames(page, ['new2', 'new', 'alpha', 'mid', 'zeta ']);
+		await expect(status(page)).toHaveText('2 unsaved changes');
+		expect(requests()).toEqual(['POST /ApiKeys/change']);
 	});
 
 	test('a failed load has no Save that can delete all keys', async ({ page }) => {
