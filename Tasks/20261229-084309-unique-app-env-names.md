@@ -1,7 +1,7 @@
 # Unique App Env Names
 
 ## Status
-in progress  <!-- todo | in progress | blocked | done -->
+blocked  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -29,4 +29,38 @@ Approved by Paw, 2026-12-29:
 - Reviewer check, 2026-12-29: Codex CLI is signed in with ChatGPT, newest Astra id `gpt-6.3-astra`. The session does not run in T3 Code.
 - Duplicate query (read only, tested on LocalDB): given to Paw, who runs it in test and prod.
 
+- The result of the query before the deploy is the baseline for the prod proof: not run yet.
+- AI plan review by Opus, 2026-12-29: 8 findings, all accepted (table in the plan).
+- Hand-over to DARK-66: its page sends only changed rows with deletes first, which fits this rule.
+
+```sql
+-- DARK-67: applications and environments with an empty or duplicate name.
+-- Read only. Names are compared trimmed and without regard to case.
+-- No rows = no problem. Run it in the ConfigurationService database of test and of prod.
+WITH AllNames AS (
+    SELECT N'Application' AS [Kind], a.[Id], a.[Name],
+           (SELECT COUNT(*) FROM [dbo].[ConfigurationApplications] ca WHERE ca.[ApplicationId] = a.[Id]) AS [Sections],
+           (SELECT COUNT(*) FROM [dbo].[SecretApplications] sa WHERE sa.[ApplicationId] = a.[Id]) AS [Secrets]
+    FROM [dbo].[Applications] a
+    UNION ALL
+    SELECT N'Environment', e.[Id], e.[Name],
+           (SELECT COUNT(*) FROM [dbo].[ConfigurationEnvironments] ce WHERE ce.[EnvironmentId] = e.[Id]),
+           (SELECT COUNT(*) FROM [dbo].[SecretEnvironments] se WHERE se.[EnvironmentId] = e.[Id])
+    FROM [dbo].[Environments] e
+), Normalized AS (
+    SELECT *, LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(REPLACE([Name], NCHAR(9), N' '), NCHAR(10), N' '), NCHAR(13), N' '), NCHAR(160), N' ')))
+              COLLATE Latin1_General_100_CI_AS AS [CompareName]
+    FROM AllNames
+), Counted AS (
+    SELECT *, COUNT(*) OVER (PARTITION BY [Kind], [CompareName]) AS [SameName]
+    FROM Normalized
+)
+SELECT CASE WHEN [CompareName] = N'' THEN N'Empty name' ELSE N'Duplicate name' END AS [Problem],
+       [Kind], [Id], N'[' + [Name] + N']' AS [Name], [SameName], [Sections], [Secrets]
+FROM Counted
+WHERE [SameName] > 1 OR [CompareName] = N''
+ORDER BY [Kind], [CompareName], [Id];
+```
+
 ## Questions
+Human plan review: does Paw approve `docs/plans/2026-12-29-unique-app-env-names-plan.md`? (branch `DARK-67-unique-app-env-names`)

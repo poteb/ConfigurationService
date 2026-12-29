@@ -26,14 +26,17 @@ page can show.
 "Same name" = equal after `Trim()`, with `StringComparison.InvariantCultureIgnoreCase` (the comparison of the
 parser). Applications and environments are separate: an application and an environment can have the same name.
 
-| Save (`POST`, new row or existing row) | Result |
+| Save (`POST`) | Result |
 |---|---|
-| Name is empty or only white space | 400, `The name must not be empty.` |
-| Another row has the same name; the row is new, or its own stored name is not the same name | 409, `An application named "Shop" already exists.` / `An environment named "Test" already exists.` (the stored name of the other row) |
-| Another row has the same name, but the stored name of this row was already the same name (an old duplicate) | Saved |
-| All other saves | Saved |
+| The row exists, and the sent name is exactly its stored name | Accepted, the stored name stays as it is. No check, no trim |
+| A new row or a changed name: empty, or only white space or characters that the comparison ignores | 400, `The name must not be empty.` |
+| A new row or a changed name: another row has the same name | 409, `An application named "Shop" already exists.` / `An environment named "Test" already exists.` (the stored name of the other row) |
+| A new row or a changed name: all other cases | Accepted, stored trimmed |
 
-- The name is stored trimmed.
+- The first line is necessary for old rows. The page of today posts **every** row at each save, in the order of
+  the names, and stops at the first refusal (`lib/components/NameTablePage.svelte:53-64`). Without this line,
+  one old duplicate or one old empty name blocks the save of all other rows. It also keeps an old `"Shop "` as
+  it is: a trim there can make a new exact duplicate of `"Shop"`, or break a client that sends `"Shop "`.
 - The body of a refusal is `{ "errors": ["<message>"] }`, as in `TokensController.cs:82` and
   `EnvironmentsController.cs:115`. The client shows this text already (`src/lib/api/client.ts:89-97`).
 - After a refusal: nothing is written, no audit row, and the dependency graph cache stays.
@@ -46,6 +49,13 @@ parser). Applications and environments are separate: an application and an envir
 `sp_getapplock` in their transaction before they read. The check runs in that transaction, after the lock. The
 second save waits for the commit of the first save, then sees its name and is refused. Paw decided: no unique
 index.
+
+### Known limits
+
+- The page of today posts the rows one by one. "Rename A to B and delete the old B" in one save gives 409,
+  because A comes first; the same for a swap of two names. The user saves two times. The page of DARK-66 sends
+  only the changed rows, with the deletes first, so only the swap stays.
+- Old duplicates stay until a person renames or deletes them. Paw runs the duplicate query and decides.
 
 ### Other writers
 
@@ -62,12 +72,13 @@ a name that is equal to the *id* of another row.
 
 1. The table above, for applications and environments, in the SqlServer provider and the File provider.
 2. A duplicate that differs only in case and outer spaces gives 409 over HTTP; an empty name gives 400.
-3. A save of another row is accepted while an old duplicate exists.
+3. A save of all rows, unchanged, is accepted while an old duplicate, an old empty name and an old `"Shop "`
+   exist, and it changes no stored name.
 4. A refused save changes no row and writes no audit row.
 5. Proof (approved by Paw, 2026-12-29):
    - Local: `dotnet test src/Config.UnitTests/Config.UnitTests.csproj` is green, with new HTTP tests for 400 and 409.
    - Test environment: the same `POST` calls give 400 and 409, and the list is unchanged.
-   - Prod: read only. The duplicate query gives no new rows.
+   - Prod: read only. The duplicate query (in the docket) gives no new rows, compared with its result before the deploy.
 
 ## Tasks
 
@@ -79,20 +90,22 @@ string message)` with the kinds `Empty` and `Taken`.
 New `EntityNames.cs`, the one place of the rule, with no database access:
 
 ```csharp
-/// <summary>The trimmed name to store. Throws EntityNameException when it is empty or taken.</summary>
-public static string Check(string entity, string id, string? name, IEnumerable<(string Id, string Name)> stored)
+/// <summary>The name to store. Throws EntityNameException when a new or changed name is empty or taken.</summary>
+/// <param name="storedId">The stored id of the row, or null for a new row.</param>
+public static string Check(string entity, string? storedId, string? name, IReadOnlyCollection<(string Id, string? Name)> stored)
 ```
 
-`entity` is `"An application"` or `"An environment"`. Ids are compared with `OrdinalIgnoreCase`, because the
-SQL Server `WHERE [Id] = @Id` of the upsert follows the database collation.
+`entity` is `"An application"` or `"An environment"`. The provider finds the row and gives its stored id, so the
+id rule stays in one place (the `WHERE [Id] = @Id` of the database). A stored `null` name (possible in a file)
+counts as empty.
 
 ### 2. The providers
 
 - SqlServer `UpsertApplication`, `UpsertEnvironment`: after the lock, read `[Id], [Name]` of all rows in the
   transaction (small tables; the parser reads all rows for each resolution), call `EntityNames.Check`, and
   write the returned name. The compare runs in C#, not in SQL, so that it is the comparison of the parser and
-  does not depend on the collation. These rows also replace the separate `SELECT [Id]` that finds out if the
-  row exists. An exception disposes the transaction, which is a rollback.
+  does not depend on the collation. The `SELECT [Id]` that finds the row stays; its result is `storedId`.
+  An exception disposes the transaction, which is a rollback.
 - File `UpsertApplication`, `UpsertEnvironment` (`File/AdminDataProvider.cs:186,212`): the same check on
   `GetApplications` / `GetEnvironments`, then the write with the trimmed name. The File provider has no lock,
   so two saves at the same time are not safe there. It is legacy.
@@ -106,9 +119,11 @@ In both `Insert` methods, `catch (EntityNameException ex)` before `catch (Except
 
 ### 4. Tests
 
-- `EntityNamesTests`: the table, `null`, tabs, an old duplicate with a change of case only, own row.
+- `EntityNamesTests`: the table, `null`, tabs, U+200B only, a change of case only (own row: accepted; when
+  another row has the name: 409), and unchanged `"Shop"` + `"Shop "`.
 - `SqlServerAdminDataProviderTests` and `FileAdminDataProviderTests`: refused new row, refused rename, stored
-  trimmed, old duplicate accepted, other row accepted while a duplicate exists, nothing written on a refusal.
+  trimmed, criterion 3, nothing written on a refusal. `FileAdminDataProviderTests` needs empty lists from the
+  `GetApplications` / `GetEnvironments` substitutes in `SetUp`; its two upsert tests (`:128`, `:150`) get `null` now.
 - New `Mcp/EntityNameEndpointTests.cs` on `AdminApiFactory`: over HTTP, 400 and 409 with the exact body for
   both endpoints, list unchanged, no audit row.
 - Two saves at the same time: SQLite has no `sp_getapplock`, so a unit test cannot show the wait. A test shows
@@ -119,3 +134,18 @@ In both `Insert` methods, `catch (EntityNameException ex)` before `catch (Except
 ### 5. Docs
 
 `CLAUDE.md`, *Key domain concepts*: one line about the name rule and `EntityNames`.
+
+## AI plan review (Opus, 2026-12-29)
+
+No blockers. 4 should-fix and 4 nitpicks, all accepted:
+
+| # | Finding | Change |
+|---|---|---|
+| 1 | The page posts every row, so an old empty name blocks every save | An exact unchanged name is accepted |
+| 2 | Trim of an unchanged `"Shop "` can make a new exact duplicate | The same: no trim of an unchanged name |
+| 3 | An id compare in C# can differ from the database | `SELECT [Id]` stays and gives `storedId` |
+| 4 | Two File provider tests get `null` lists | Named in task 4 |
+| 5 | Rename and delete in one save gives 409 | *Known limits* |
+| 6 | A name of ignored characters only passes `Trim()` | Refused as empty |
+| 7 | A file can have a `null` name | Counts as empty |
+| 8 | The prod proof has no query and no baseline | Query in the docket; baseline before the deploy |
