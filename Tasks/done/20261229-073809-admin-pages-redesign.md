@@ -1,7 +1,7 @@
 # Admin Pages Redesign
 
 ## Status
-blocked  <!-- todo | in progress | blocked | done -->
+done  <!-- todo | in progress | blocked | done -->
 
 ## Grade
 Minor
@@ -68,6 +68,8 @@ Progress:
   - All eight pages load with no error: 75 configurations, 6 secrets, 41 applications, 1 environment, 8 API keys, 11 users. The bar stays at the top at the end of the lists. No page scrolls sideways.
   - Applications, from the end of the list: a new row shows at the top with the cursor in the name field, Save is off without a name, and Discard removes the row. Nothing was saved.
   - The Admin API log has no errors today.
+- Human verification in prod (shared step 12) and the merge order (step 13), 2026-12-29. Question: "Does prod pass your check, so that I can merge PR 240?" Paw: "Approve and merge. I update the branch with main, test, build, close the docket, merge and clean up".
+- `main` (cb233f7, DARK-67) merged into the branch with no conflict. The tests and the build run again on the closing commit; their result is in the Jira issue.
+- Closed 2026-12-29. PR 240.
 
 ## Questions
-- Step: human verification in prod and the merge (shared steps 12 and 13). Branch: `DARK-66-admin-pages-redesign`. PR: https://github.com/poteb/ConfigurationService/pull/240. Does prod pass, and may the agent merge?
