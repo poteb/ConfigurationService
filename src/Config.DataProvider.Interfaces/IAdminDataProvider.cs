@@ -46,7 +46,7 @@ public interface IAdminDataProvider : IDataProvider
     //Task<Configuration> Update(Configuration configuration, CancellationToken cancellationToken);
     
     /// <summary>Inserts an environment or renames it, under the write lock. Never changes "Agents may write".
-    /// Throws <see cref="EntityNameException"/> when a new or changed name is empty or taken. The name is stored trimmed.</summary>
+    /// Throws <see cref="EntityNameException"/> when a new or changed name is empty or taken. A new or changed name is stored trimmed; an unchanged name stays as it is.</summary>
     Task UpsertEnvironment(DbModel.Environment environment, CancellationToken cancellationToken);
     /// <summary>Deletes an environment and its junction rows in one transaction under the write lock.</summary>
     Task DeleteEnvironment(string id, CancellationToken cancellationToken);
@@ -66,7 +66,7 @@ public interface IAdminDataProvider : IDataProvider
     Task<bool> SetEnvironmentColorGroup(string id, string value, Func<DbConnection, DbTransaction, CancellationToken, Task> audit, CancellationToken cancellationToken);
 
     /// <summary>Inserts an application or renames it, under the write lock.
-    /// Throws <see cref="EntityNameException"/> when a new or changed name is empty or taken. The name is stored trimmed.</summary>
+    /// Throws <see cref="EntityNameException"/> when a new or changed name is empty or taken. A new or changed name is stored trimmed; an unchanged name stays as it is.</summary>
     Task UpsertApplication(DbModel.Application application, CancellationToken cancellationToken);
     /// <summary>Deletes an application and its junction rows in one transaction under the write lock.</summary>
     Task DeleteApplication(string id, CancellationToken cancellationToken);

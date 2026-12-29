@@ -28,7 +28,8 @@ public static class EntityNames
             return name;
 
         var trimmed = name.Trim();
-        if (Same(trimmed, ""))
+        // Without its white space: the comparison ignores characters such as U+200B, which Trim() keeps.
+        if (Same(string.Concat(trimmed.Where(c => !char.IsWhiteSpace(c))), ""))
             throw new EntityNameException(EntityNameErrorKind.Empty, "The name must not be empty.");
 
         var other = stored.FirstOrDefault(s => s.Id != storedId && Same((s.Name ?? "").Trim(), trimmed));

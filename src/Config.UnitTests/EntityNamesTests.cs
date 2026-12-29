@@ -25,6 +25,7 @@ public class EntityNamesTests
     [TestCase(null, null)]
     [TestCase(null, " \t\r\n\u00A0")]
     [TestCase(null, "\u200B")]
+    [TestCase(null, "\u200B \u200B")]
     [TestCase("a2", " ")]
     [TestCase("a4", " ")]
     public void Empty(string? storedId, string? name)

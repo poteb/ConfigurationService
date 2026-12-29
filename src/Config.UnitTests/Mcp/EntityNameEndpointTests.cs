@@ -1,6 +1,8 @@
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Dapper;
 using NUnit.Framework;
@@ -45,6 +47,7 @@ public class EntityNameEndpointTests
 
     [TestCase("")]
     [TestCase("  ")]
+    [TestCase("\u200B \u200B")]
     public async Task EmptyName_400(string name) =>
         await AssertRefused(await PostAndKeepState("2", name), HttpStatusCode.BadRequest, "The name must not be empty.");
 
@@ -73,11 +76,12 @@ public class EntityNameEndpointTests
         return response;
     }
 
-    private sealed record Refusal(string[] Errors);
-
     private static async Task AssertRefused(HttpResponseMessage response, HttpStatusCode status, string message)
     {
         Assert.That(response.StatusCode, Is.EqualTo(status));
-        Assert.That((await response.Content.ReadFromJsonAsync<Refusal>())!.Errors, Is.EqualTo(new[] { message }));
+        // The exact body: the web client reads the lower-case "errors".
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.That(body.RootElement.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "errors" }));
+        Assert.That(body.RootElement.GetProperty("errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { message }));
     }
 }

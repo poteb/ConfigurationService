@@ -64,5 +64,12 @@ ORDER BY [Kind], [CompareName], [Id];
 - Human plan review: Paw approved the plan, 2026-12-29 ("Approve the plan").
 - Proof before the PR (local), 2026-12-29: passed. The full unit test suite is green (1003 tests), with the new HTTP tests for 400 and 409 in `Mcp/EntityNameEndpointTests.cs`.
 - Parallel check on LocalDB (SQL Server, real `sp_getapplock`), 2026-12-29: 20 parallel saves of one name in other case and spaces: 1 stored, 19 refused as taken, for applications and environments.
+- PR: https://github.com/poteb/ConfigurationService/pull/241. TeamCity Build Admin Api (pote) 110808 on ec99aba: green.
+- AI review of the PR, 2026-12-29, input SHA ec99aba:
+  - Opus: 1 nitpick (doc comment "stored trimmed" is not true for an unchanged name). Fixed.
+  - Astra: 1 blocker (a name of white space between ignored characters, U+200B, passes the empty check). Fixed, with tests over HTTP.
+  - Astra: 1 nitpick (the HTTP test must compare the exact body). Fixed.
+  - Astra: should-fix, rejected: a strict read in the File provider. One damaged file would then block every save; this provider is legacy, and the plan accepts that its check is not safe.
+  - Astra: should-fix, rejected: other normalization in the duplicate query. An inner tab can only give a row too many, and the baseline has no rows. The proof compares the same query before and after the deploy.
 
 ## Questions
