@@ -3,6 +3,7 @@
 Date: 2026-12-29
 Jira: DARK-65 (Minor, light mode). Branch: `DARK-65-visible-list-errors` (from `origin/main`, 19a1331).
 Docket: `Tasks/20261229-073306-visible-list-errors.md`.
+Approved by Paw, 2026-12-29.
 
 ## Short spec
 

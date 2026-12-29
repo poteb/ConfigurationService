@@ -7,7 +7,7 @@ namespace pote.Config.Admin.Api.Changes;
 /// database stamp, then the settings, applications, environments and headers, then the stamp again. Equal stamps
 /// mean the content belongs to that stamp (every writer of these tables changes a version, an id or a flag under the
 /// write lock). Different stamps: try again, at most <see cref="MaxAttempts"/> times. A live header that
-/// <see cref="IAdminDataProvider.GetAllConfigurationHeaders"/> skipped (it cannot be read or decrypted) refuses the
+/// <see cref="IAdminDataProvider.GetAllConfigurationHeaders"/> skipped (its content cannot be decrypted) refuses the
 /// load: it could be a referencing header, and missing it would hide an affected environment.
 /// </summary>
 public sealed class SnapshotLoader

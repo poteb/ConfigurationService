@@ -20,5 +20,8 @@ Approved by Paw, 2026-12-29: Unit tests for both lists show: (1) an undecryptabl
 - AI plan review (Opus, on af33953): 0 blockers, 2 should-fix, 4 nitpicks, all accepted. The table is in the plan.
 - Baseline on 19a1331: 936 unit tests passed. Do not split the run with `--filter`: a filtered run drops the test case with a control character in its name.
 - Plan: `docs/plans/2026-12-29-visible-list-errors-plan.md`. Branch: `DARK-65-visible-list-errors` from 19a1331.
+- Human plan review, 2026-12-29. Question: "Do you approve the DARK-65 plan?" (the question named the `.txt` rule as added scope). Paw: "Approve", which includes the TeamCity build for the branch.
+- Proof, local, on the old loops: all 16 new tests failed, and the changed `GetLiveHeaderIds_AreTheFileNames` too, each for the expected reason (no warning, nothing thrown, or a stray file read).
+- Proof, local, with the fix: 952 passed, 0 failed (936 + 16 new). `dotnet build src/Config.sln`: 0 errors.
 
 ## Questions

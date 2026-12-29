@@ -1,4 +1,5 @@
 ﻿using System.Data.Common;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DbModel;
@@ -15,31 +16,34 @@ public class AdminDataProvider : IAdminDataProvider
     private readonly IEnvironmentDataAccess _environmentDataAccess;
     private readonly EncryptionSettings _encryptionSettings;
     private readonly DataProvider _dataProvider;
+    private readonly ILogger<AdminDataProvider> _logger;
 
-    public AdminDataProvider(IFileHandler fileHandler, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings)
+    public AdminDataProvider(IFileHandler fileHandler, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings, ILogger<AdminDataProvider> logger)
     {
         _fileHandler = fileHandler;
         _applicationDataAccess = applicationDataAccess;
         _environmentDataAccess = environmentDataAccess;
         _encryptionSettings = encryptionSettings;
+        _logger = logger;
 
         _dataProvider = new DataProvider(fileHandler, environmentDataAccess, applicationDataAccess, secretDataAccess, encryptionSettings);
     }
 
     public async Task<List<ConfigurationHeader>> GetAllConfigurationHeaders(CancellationToken cancellationToken)
     {
-        var files = _fileHandler.GetConfigurationFiles();
         var result = new List<ConfigurationHeader>();
-        foreach (var file in files)
+        foreach (var id in HeaderIds(_fileHandler.GetConfigurationFiles()))
         {
+            // The read is not in the try: a file access error or a cancel must not give an incomplete list.
+            var json = await _fileHandler.GetConfigurationContent(id, cancellationToken);
             try
             {
-                var header = await GetConfiguration(Path.GetFileNameWithoutExtension(file), cancellationToken, false);
-                result.Add(header);
+                result.Add(ParseConfiguration(id, json));
             }
             catch (Exception)
             {
-                /* ignore */
+                // Without the exception: its text can hold content.
+                _logger.LogWarning("Configuration header {HeaderId} cannot be read or decrypted and is not in the list", id);
             }
         }
 
@@ -48,7 +52,12 @@ public class AdminDataProvider : IAdminDataProvider
 
     public async Task<ConfigurationHeader> GetConfiguration(string id, CancellationToken cancellationToken, bool includeHistory = true)
     {
-        var header = JsonConvert.DeserializeObject<ConfigurationHeader>(await _fileHandler.GetConfigurationContent(id, cancellationToken));
+        return ParseConfiguration(id, await _fileHandler.GetConfigurationContent(id, cancellationToken));
+    }
+
+    private ConfigurationHeader ParseConfiguration(string id, string json)
+    {
+        var header = JsonConvert.DeserializeObject<ConfigurationHeader>(json);
         if (header == null) throw new KeyNotFoundException($"Could not read json from file {id}");
         EncryptionHandler.Decrypt(header.Configurations, _encryptionSettings.JsonEncryptionKey);
         return header;
@@ -161,8 +170,12 @@ public class AdminDataProvider : IAdminDataProvider
     /// <summary>The ids of the header files (a soft delete moves the file to the history folder).</summary>
     public Task<List<string>> GetLiveHeaderIds(CancellationToken cancellationToken)
     {
-        return Task.FromResult(_fileHandler.GetConfigurationFiles().Select(f => Path.GetFileNameWithoutExtension(f)).ToList());
+        return Task.FromResult(HeaderIds(_fileHandler.GetConfigurationFiles()).ToList());
     }
+
+    /// <summary>The ids of the header files. Another file in the folder is not a header: only <c>.txt</c> files are read.</summary>
+    private static IEnumerable<string> HeaderIds(IEnumerable<string> files) =>
+        files.Where(f => Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase)).Select(f => Path.GetFileNameWithoutExtension(f));
 
     
     public async Task UpsertEnvironment(Environment environment, CancellationToken cancellationToken)
@@ -253,18 +266,19 @@ public class AdminDataProvider : IAdminDataProvider
 
     public async Task<List<SecretHeader>> GetAllSecretHeaders(CancellationToken cancellationToken)
     {
-        var files = _fileHandler.GetSecretFiles();
         var result = new List<SecretHeader>();
-        foreach (var file in files)
+        foreach (var id in HeaderIds(_fileHandler.GetSecretFiles()))
         {
+            // The read is not in the try: a file access error or a cancel must not give an incomplete list.
+            var json = await _fileHandler.GetSecretContent(id, cancellationToken);
             try
             {
-                var header = await GetSecret(Path.GetFileNameWithoutExtension(file), cancellationToken, false);
-                result.Add(header);
+                result.Add(ParseSecret(id, json));
             }
             catch (Exception)
             {
-                /* ignore */
+                // Without the exception: its text can hold content.
+                _logger.LogWarning("Secret header {HeaderId} cannot be read or decrypted and is not in the list", id);
             }
         }
 
@@ -273,7 +287,12 @@ public class AdminDataProvider : IAdminDataProvider
 
     public async Task<SecretHeader> GetSecret(string id, CancellationToken cancellationToken, bool includeHistory = true)
     {
-        var header = JsonConvert.DeserializeObject<SecretHeader>(await _fileHandler.GetSecretContent(id, cancellationToken));
+        return ParseSecret(id, await _fileHandler.GetSecretContent(id, cancellationToken));
+    }
+
+    private SecretHeader ParseSecret(string id, string json)
+    {
+        var header = JsonConvert.DeserializeObject<SecretHeader>(json);
         if (header == null) throw new KeyNotFoundException($"Could not read json from file {id}");
         EncryptionHandler.Decrypt(header.Secrets, _encryptionSettings.JsonEncryptionKey);
         return header;

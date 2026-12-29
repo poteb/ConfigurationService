@@ -12,6 +12,7 @@
 	  <PackageReference Include="dapper" Version="2.0.123" />
 	  <PackageReference Include="Dapper.Contrib" Version="2.0.78" />
 	  <PackageReference Include="microsoft.data.sqlclient" Version="6.1.4" />
+	  <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.11" />
 	  <PackageReference Include="newtonsoft.json" Version="13.0.2" />
 	</ItemGroup>
 

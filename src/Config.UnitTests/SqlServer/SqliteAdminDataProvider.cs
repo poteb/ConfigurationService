@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DataProvider.SqlServer;
 using pote.Config.Shared;
@@ -14,8 +15,8 @@ namespace pote.Config.UnitTests.SqlServer;
 /// </summary>
 public class SqliteAdminDataProvider : AdminDataProvider
 {
-    public SqliteAdminDataProvider(SqlConnectionFactory connectionFactory, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings)
-        : base(connectionFactory, applicationDataAccess, environmentDataAccess, secretDataAccess, encryptionSettings)
+    public SqliteAdminDataProvider(SqlConnectionFactory connectionFactory, IApplicationDataAccess applicationDataAccess, IEnvironmentDataAccess environmentDataAccess, ISecretDataAccess secretDataAccess, EncryptionSettings encryptionSettings, ILogger<AdminDataProvider> logger)
+        : base(connectionFactory, applicationDataAccess, environmentDataAccess, secretDataAccess, encryptionSettings, logger)
     {
     }
 
