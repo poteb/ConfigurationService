@@ -90,13 +90,6 @@ public static class EncryptionHandler
         return secrets;
     }
 
-    public static ApiKeys Encrypt(ApiKeys apiKeys, string key)
-    {
-        foreach (var entry in apiKeys.Keys)
-            entry.Key = Encrypt(entry.Key, key);
-        return apiKeys;
-    }
-
     public static ApiKeys Decrypt(ApiKeys apiKeys, string key)
     {
         foreach (var entry in apiKeys.Keys)

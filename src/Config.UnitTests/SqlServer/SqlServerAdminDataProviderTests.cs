@@ -1698,7 +1698,7 @@ public class SqlServerAdminDataProviderTests
 
     #endregion
 
-    #region GetApiKeys / SaveApiKeys
+    #region GetApiKeys
 
     [Test]
     public async Task GetApiKeys_ReturnsAllKeys()
@@ -1710,38 +1710,6 @@ public class SqlServerAdminDataProviderTests
         var result = await _sut.GetApiKeys(CancellationToken.None);
 
         Assert.AreEqual(2, result.Keys.Count);
-    }
-
-    [Test]
-    public async Task SaveApiKeys_ReplacesAllKeys()
-    {
-        var conn = await _factory.CreateOpenConnection();
-        await conn.ExecuteAsync("INSERT INTO [ApiKeys] ([Name], [Key]) VALUES ('Old', 'old-key')");
-
-        var apiKeys = new ApiKeys
-        {
-            Keys = new List<ApiKeyEntry>
-            {
-                new() { Name = "New1", Key = "new-key-1" },
-                new() { Name = "New2", Key = "new-key-2" }
-            }
-        };
-
-        await _sut.SaveApiKeys(apiKeys, CancellationToken.None);
-
-        var count = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [ApiKeys]");
-        Assert.AreEqual(2, count);
-
-        var keys = (await conn.QueryAsync<string>("SELECT [Key] FROM [ApiKeys]")).ToList();
-        Assert.IsFalse(keys.Contains("new-key-1"), "Keys should be stored encrypted, not as plaintext");
-        Assert.IsFalse(keys.Contains("new-key-2"), "Keys should be stored encrypted, not as plaintext");
-        Assert.IsFalse(keys.Contains("old-key"));
-
-        // Verify round-trip: reading back should decrypt to original values
-        var result = await _sut.GetApiKeys(CancellationToken.None);
-        Assert.AreEqual(2, result.Keys.Count);
-        Assert.IsTrue(result.Keys.Any(k => k.Key == "new-key-1"));
-        Assert.IsTrue(result.Keys.Any(k => k.Key == "new-key-2"));
     }
 
     #endregion

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -10,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using pote.Config.DataProvider.Interfaces;
 using pote.Config.DataProvider.SqlServer;
 using pote.Config.UnitTests.SqlServer;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace pote.Config.UnitTests.Mcp;
 
@@ -37,6 +40,14 @@ public class AdminApiFactory : WebApplicationFactory<Program>
 
     public FakeUserDataAccess Users { get; } = new();
     public InMemorySqlConnectionFactory Database { get; } = new();
+    /// <summary>What the host logged: each message with its values and its exception.</summary>
+    public ConcurrentQueue<string> LogLines { get; } = new();
+
+    private sealed class QueueSink(ConcurrentQueue<string> lines) : ILogEventSink
+    {
+        public void Emit(LogEvent logEvent) =>
+            lines.Enqueue($"{logEvent.RenderMessage()} {string.Join(" ", logEvent.Properties)} {logEvent.Exception}");
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -50,6 +61,7 @@ public class AdminApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
+            services.AddSingleton<ILogEventSink>(new QueueSink(LogLines));
             services.RemoveAll<IUserDataAccess>();
             services.AddSingleton<IUserDataAccess>(Users);
             services.RemoveAll<SqlConnectionFactory>();

@@ -771,7 +771,7 @@ public class FileAdminDataProviderTests
 
     #endregion
 
-    #region GetApiKeys / SaveApiKeys
+    #region GetApiKeys
 
     [Test]
     public async Task GetApiKeys_DeserializesApiKeys()
@@ -795,16 +795,6 @@ public class FileAdminDataProviderTests
 
         Assert.IsNotNull(result);
         Assert.AreEqual(0, result.Keys.Count);
-    }
-
-    [Test]
-    public async Task SaveApiKeys_SerializesAndSaves()
-    {
-        var apiKeys = new ApiKeys { Keys = new List<ApiKeyEntry> { new() { Name = "Test", Key = "key123" } } };
-
-        await _sut.SaveApiKeys(apiKeys, CancellationToken.None);
-
-        await _fileHandler.Received(1).SaveApiKeys(Arg.Is<string>(s => !s.Contains("key123") && s.Contains("Test")), Arg.Any<CancellationToken>());
     }
 
     #endregion

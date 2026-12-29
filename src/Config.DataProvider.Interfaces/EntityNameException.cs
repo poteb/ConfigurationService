@@ -6,10 +6,13 @@ public enum EntityNameErrorKind
     Empty,
 
     /// <summary>Another row has the same name (see <see cref="EntityNames"/>).</summary>
-    Taken
+    Taken,
+
+    /// <summary>The name does not fit in the column. Only checked for API keys.</summary>
+    TooLong
 }
 
-/// <summary>A save of an application or environment was refused because of its name; nothing was written. The message is for the user.</summary>
+/// <summary>A save of an application, environment or API key was refused because of its name; nothing was written. The message is for the user.</summary>
 public class EntityNameException : Exception
 {
     public EntityNameErrorKind Kind { get; }

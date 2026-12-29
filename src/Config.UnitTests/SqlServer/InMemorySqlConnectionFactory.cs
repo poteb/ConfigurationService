@@ -138,7 +138,7 @@ public class InMemorySqlConnectionFactory : SqlConnectionFactory, IDisposable
             );
 
             CREATE TABLE [ApiKeys] (
-                [Name] TEXT NOT NULL DEFAULT '',
+                [Name] TEXT NOT NULL PRIMARY KEY,
                 [Key] TEXT NOT NULL
             );
 
