@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rowProblem, rowState, stateText, type EditRow } from './editRows';
+import { rowProblem, rowState, stateText, writeOrder, type EditRow } from './editRows';
 import { createRowTable } from './rowTable.svelte';
 
 const row = (id: string, name: string, more: Partial<EditRow> = {}): EditRow => ({
@@ -53,6 +53,24 @@ describe('rowProblem', () => {
 		expect(rowProblem(rows[0], rows, undefined)).toBe('Enter a key or generate one');
 		expect(rowProblem(rows[0], rows, { name: 'a', key: 'k' })).toBe('Enter a key or generate one');
 		expect(rowProblem(rows[0], rows, { name: 'a', key: '' })).toBe('');
+		expect(rowProblem(rows[0], rows, { name: 'old', key: '' })).toBe('Enter a key or generate one');
+	});
+});
+
+describe('writeOrder', () => {
+	const saved = new Map([
+		['1', { name: 'A' }],
+		['2', { name: 'B' }]
+	]);
+	const ids = (rows: EditRow[]) => writeOrder(rows, (id) => saved.get(id))?.map((r) => r.id);
+
+	it('a row that gives up a name goes before the row that takes it', () => {
+		expect(ids([row('new', 'a '), row('1', 'B'), row('2', 'C')])).toEqual(['2', '1', 'new']);
+		expect(ids([row('1', 'a')])).toEqual(['1']);
+	});
+
+	it('rows that swap their names have no order', () => {
+		expect(ids([row('1', 'B'), row('2', 'A')])).toBeUndefined();
 	});
 });
 

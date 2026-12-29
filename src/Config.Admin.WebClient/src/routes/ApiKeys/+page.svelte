@@ -32,7 +32,10 @@
 		page.run(async () => {
 			const result = await getApiKeys();
 			if (!result.ok) return result.error.message;
-			table.setSaved((result.value.apiKeys?.keys ?? []).map((k) => newRow(k.name ?? '', k.key ?? '')));
+			// Not as an empty list: a save would then delete the keys that are stored.
+			const keys = result.value.apiKeys?.keys;
+			if (!keys) return 'The Admin API sent no list of API keys.';
+			table.setSaved(keys.map((k) => newRow(k.name ?? '', k.key ?? '')));
 			return '';
 		});
 	void load();
@@ -43,16 +46,21 @@
 		else void save();
 	}
 
-	/** The API replaces the full list, so every row that stays must be in it. */
+	/**
+	 * The API replaces the full list, so every row that stays must be in it. A row that counts as not
+	 * changed goes back as it is stored: its field can have an extra space, and that breaks the key.
+	 */
 	async function save() {
 		saving = true;
 		page.error = '';
 		const changed = new Set(table.changed.map((row) => row.id));
 		const keys = table.rows
 			.filter((row) => !row.isDeleted)
-			.map(({ id, name, key }) =>
-				changed.has(id) ? { name: name.trim(), key: key.trim() } : { name, key }
-			);
+			.map((row) => {
+				if (changed.has(row.id)) return { name: row.name.trim(), key: row.key.trim() };
+				const { name, key } = table.savedRow(row.id) ?? row;
+				return { name, key };
+			});
 		const result = await saveApiKeys({ keys });
 		if (result.ok) {
 			for (const id of changed) table.markWritten(id);

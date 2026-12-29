@@ -118,6 +118,8 @@
 			// The stored role did not change, so the page does not set the select back by itself.
 			select.value = user.role;
 		} else {
+			// Now, and not only by the reload, which can fail.
+			user.role = role;
 			toast.success(`${user.username} is now ${role}`);
 		}
 		await reload();

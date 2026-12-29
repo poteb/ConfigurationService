@@ -105,6 +105,27 @@ test.describe('rows (Applications)', () => {
 		expect(requests()).toHaveLength(2);
 	});
 
+	test('a rename goes before the new row that takes the old name, also when it fails', async ({ page }) => {
+		fixtures.failing.add('POST /Applications app-1');
+		await names(page).first().fill('Omega');
+		await add(page, 'application', 'Alpha');
+		await save(page).click();
+		await expect(barAlert(page)).toBeVisible();
+		expect(fixtures.writes).toEqual([]);
+		fixtures.failing.clear();
+		await save(page).click();
+		await expectNames(page, ['Alpha', 'Beta', 'Gamma', 'Omega']);
+		expect(requests()[0]).toBe('POST /Applications app-1');
+	});
+
+	test('rows that swap their names are not sent', async ({ page }) => {
+		await names(page).nth(0).fill('Beta');
+		await names(page).nth(1).fill('Alpha');
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('swap their names');
+		expect(fixtures.writes).toEqual([]);
+	});
+
 	test('a save that stops half-way keeps only the rest, and the second save sends the rest', async ({
 		page
 	}) => {
@@ -229,6 +250,11 @@ test.describe('usages', () => {
 		await page.goto('/applications');
 		await expect(cell(page, 0)).toHaveText('Not available');
 		await expect(save(page)).toBeDisabled();
+		await button(rows(page).first(), 'Delete').click();
+		await save(page).click();
+		await expect(page.getByRole('dialog')).toContainText('that use a row is not known now');
+		await button(page, 'Cancel').click();
+		await button(rows(page).first(), 'Undo').click();
 		fixtures.dependencyGraphFails = false;
 		await button(page, 'Try again').click();
 		await expect(cell(page, 0)).toHaveText('103 configurations');
@@ -248,6 +274,10 @@ test('Environments: a renamed row cannot be changed at once; after a half-way sa
 	];
 	fixtures.failing.add('POST /Environments env-2');
 	await page.goto('/environments');
+	// A space at the end is no change, so nothing is locked.
+	await names(page).nth(0).fill('One ');
+	await expect(status(page)).toHaveText('');
+	await expect(button(page, 'Color group: One')).toBeEnabled();
 	await names(page).nth(0).fill('One1');
 	await names(page).nth(1).fill('Two2');
 	await expect(button(page, 'Color group: One1')).toBeDisabled();
@@ -296,6 +326,39 @@ test.describe('API keys', () => {
 			{ name: 'zeta ', key: 'csk_z' }
 		]);
 		await expect(status(page)).toHaveText('');
+	});
+
+	test('a space in a key that counts as not changed is not stored', async ({ page }) => {
+		await page.goto('/ApiKeys');
+		await page.getByLabel('Key').first().fill('csk_a ');
+		await expect(status(page)).toHaveText('');
+		await names(page).nth(1).fill('mid2');
+		await save(page).click();
+		await expect(page.getByText('API keys saved')).toBeVisible();
+		expect(fixtures.apiKeys).toEqual([
+			{ name: 'alpha', key: 'csk_a' },
+			{ name: 'mid2', key: 'csk_m' },
+			{ name: 'zeta ', key: 'csk_z' }
+		]);
+	});
+
+	test('an answer without a list is a failed load, not an empty list', async ({ page }) => {
+		await page.route('**/localhost:34246/ApiKeys', (route) =>
+			route.fulfill({ json: { apiKeys: {} }, headers: { 'Access-Control-Allow-Origin': '*' } })
+		);
+		await page.goto('/ApiKeys');
+		await expect(page.getByText('The Admin API sent no list of API keys.')).toBeVisible();
+		await expect(save(page)).toHaveCount(0);
+	});
+
+	test('the buttons of a delete with many long names stay in view', async ({ page }) => {
+		fixtures.apiKeys = Array.from({ length: 12 }, (_, i) => ({ name: `${i}${'x'.repeat(198)}`, key: 'k' }));
+		await page.setViewportSize({ width: 390, height: 700 });
+		await page.goto('/ApiKeys');
+		await expect(names(page)).toHaveCount(12);
+		for (let i = 0; i < 12; i++) await button(rows(page).nth(i), 'Delete').click();
+		await save(page).click();
+		await expect(button(page.getByRole('dialog'), 'Save and delete')).toBeInViewport({ ratio: 1 });
 	});
 
 	test('an empty key blocks the save; Generate new repairs it', async ({ page }) => {
@@ -351,6 +414,17 @@ test.describe('Settings', () => {
 		await expect(box(page)).toBeChecked();
 		await expect(status(page)).toHaveText('');
 		expect(fixtures.writes).toEqual([{ request: 'POST /Settings', body: { encryptAllJson: true } }]);
+	});
+
+	test('Discard clears the error of a failed save', async ({ page }) => {
+		fixtures.failing.add('POST /Settings');
+		await page.goto('/Settings');
+		await box(page).click();
+		await save(page).click();
+		await expect(barAlert(page)).toContainText('The settings were not saved.');
+		await button(page, 'Discard changes').click();
+		await button(page.getByRole('dialog'), 'Discard').click();
+		await expect(barAlert(page)).toHaveCount(0);
 	});
 
 	test('a failed load has no Save that can turn the encryption off', async ({ page }) => {
@@ -446,11 +520,20 @@ test.describe('lists', () => {
 		await expect(page.getByText('First problem').first()).toBeVisible();
 	});
 
-	test('without the environments the list still shows, and the bar says it', async ({ page }) => {
+	test('without the environments and applications the list still shows, and the bar says it', async ({ page }) => {
 		fixtures.failing.add('GET /Environments');
+		fixtures.failing.add('GET /Applications');
 		await page.goto('/');
 		await expect(page.getByRole('cell', { name: 'MessageBroker' })).toBeVisible();
 		await expect(barAlert(page)).toContainText('Could not load the environments');
+		await expect(barAlert(page)).toContainText('Could not load the applications');
+	});
+
+	test('a configuration without a name still has its link', async ({ page }) => {
+		fixtures.configurations[0].name = '';
+		await page.goto('/');
+		await page.getByRole('link', { name: '(no name)' }).click();
+		await expect(page).toHaveURL(/EditConfiguration\/cfg-database/);
 	});
 });
 
@@ -527,6 +610,15 @@ test.describe('Users', () => {
 		await page.getByLabel('Role: ben').selectOption('Admin');
 		await expect(page.getByText('ben is now Admin')).toBeVisible();
 		await expect(page.getByLabel('Role: ben')).toHaveValue('Admin');
+	});
+
+	test('a role can go back when the reload after it failed', async ({ page }) => {
+		fixtures.failing.add('GET /api/users');
+		await page.getByLabel('Role: ben').selectOption('Admin');
+		await expect(barAlert(page)).toBeVisible();
+		await page.getByLabel('Role: ben').selectOption('User');
+		await expect(page.getByText('ben is now User')).toBeVisible();
+		expect(fixtures.writes.map((w) => (w.body as { role: string }).role)).toEqual(['Admin', 'User']);
 	});
 
 	test('invite, reset link, and a revoke that asks first', async ({ page }) => {

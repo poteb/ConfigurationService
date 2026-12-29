@@ -273,3 +273,5 @@ The behavior is as approved. These parts of the build are different:
 | Not in the plan | A list still shows when only the applications or environments fail to load, and the bar says it | Before, the filters were empty with no message; now the colors would be wrong too |
 | Not in the plan | A role that the server refuses goes back in the select | The table now stays during a reload, so the select kept the wrong role |
 | Not in the plan | The menu says "API keys" (before: "Api keys") | As in the preview |
+| Deletes, then the changed rows | Also: a rename goes before the row that takes the old name; rows that swap names are not sent, and the bar says what to do | PR review: a half-way save could leave two rows with one name |
+| Delete dialog: the sentence about secrets always shows | It shows only with a count; without usages the dialog says that the number is not known | PR review |

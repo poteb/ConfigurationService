@@ -416,8 +416,10 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 			const body = route.request().postDataJSON() as { username: string; role: string } | null;
 			fixtures.writes.push({ request: `${method} ${path}${url.search}`, body: body ?? undefined });
+			const validRole = body?.role === 'Admin' || body?.role === 'User';
 			const link = () => json({ token: 'link-token', expiresUtc: daysFromNow(7) });
 			if (path === '/api/users/invites' && method === 'POST' && body) {
+				if (!validRole) return refuse('Role must be Admin or User.');
 				const existing = users.find((u) => same(u.username, body.username));
 				if (existing)
 					return refuse(
@@ -439,20 +441,22 @@ export async function mockAdminApi(page: Page, fixtures: Fixtures) {
 			const user = users.find((u) => same(u.username, parts[0]));
 			const lastAdmin =
 				user?.role === 'Admin' &&
-				users.filter((u) => u.role === 'Admin' && !u.deleted && !u.isGuest).length === 1;
-			if (parts[1] === 'restore') {
+				users.filter((u) => u.role === 'Admin' && !u.deleted).length === 1;
+			if (parts[1] === 'restore' && method === 'POST') {
 				if (!user?.deleted) return refuse('No deleted user with that username.');
 				user.deleted = false;
 				return json({});
 			}
-			if (parts[1] === 'reset' || parts[1] === 'role') {
+			const isReset = parts[1] === 'reset' && method === 'POST';
+			if (isReset || (parts[1] === 'role' && method === 'PUT')) {
+				if (!isReset && !validRole) return refuse('Role must be Admin or User.');
 				if (!user || user.deleted || user.isGuest) return refuse('No active user with that username.');
-				if (parts[1] === 'reset') return link();
+				if (isReset) return link();
 				if (lastAdmin && body?.role !== 'Admin') return refuse('Cannot demote the last admin.');
 				user.role = body?.role ?? user.role;
 				return json({});
 			}
-			if (method === 'DELETE') {
+			if (parts.length === 1 && method === 'DELETE') {
 				if (!user || user.isGuest) return refuse('No user with that username.');
 				if (url.searchParams.get('permanent') === 'true') {
 					if (!user.deleted)

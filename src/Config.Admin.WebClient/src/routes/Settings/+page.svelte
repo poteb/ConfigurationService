@@ -16,7 +16,9 @@
 		page.run(async () => {
 			const result = await getSettings();
 			if (!result.ok) return result.error.message;
-			saved = encryptAllJson = result.value.settings?.encryptAllJson ?? false;
+			const value = result.value.settings?.encryptAllJson;
+			if (value === undefined) return 'The Admin API sent no settings.';
+			saved = encryptAllJson = value;
 			return '';
 		});
 	void load();
@@ -46,7 +48,10 @@
 	locked={saving || page.busy}
 	showRefresh
 	onReload={load}
-	onDiscard={() => (encryptAllJson = saved)}
+	onDiscard={() => {
+		encryptAllJson = saved;
+		page.error = '';
+	}}
 >
 	{#snippet actions()}
 		<Button size="lg" disabled={!dirty} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</Button>

@@ -15,6 +15,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { COLOR_GROUPS, toColorGroup, type ColorGroup } from '#lib/environments/colorGroups.js';
 	import { createPageState } from '#lib/pageState.svelte.js';
+	import { rowState } from '#lib/rows/editRows.js';
 	import { toast } from 'svelte-sonner';
 
 	const admin = isAdmin();
@@ -108,7 +109,7 @@
 		{@const saved = savedName !== undefined}
 		{@const on = agentsMayWrite[row.id] === true}
 		<!-- The toggle names the row in its confirm, so a rename must be saved or discarded first. -->
-		{@const unsaved = saved && savedName !== row.name}
+		{@const unsaved = saved && rowState(row, { name: savedName }) === 'changed'}
 		<Table.Cell>
 			<div class="flex items-center gap-2" data-testid={`color-group-${row.id}`}>
 				<Select.Root

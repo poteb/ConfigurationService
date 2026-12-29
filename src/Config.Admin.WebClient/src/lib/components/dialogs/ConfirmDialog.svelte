@@ -23,7 +23,7 @@
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
-			<Dialog.Description class="wrap-anywhere">{message}</Dialog.Description>
+			<Dialog.Description class="max-h-[50vh] overflow-y-auto wrap-anywhere">{message}</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Button

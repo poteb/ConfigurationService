@@ -58,7 +58,7 @@
 
 	async function load() {
 		// The list is the page. Without the two others only the filters and the colors are missing.
-		let missing = '';
+		const missing: string[] = [];
 		const loaded = await pageState.run(async () => {
 			const [headersResult, appsResult, envsResult] = await Promise.all([
 				descriptor.api.list(),
@@ -68,16 +68,16 @@
 			if (!headersResult.ok) return headersResult.error.message;
 			headers = headersResult.value;
 			if (appsResult.ok) applications = namesOf(appsResult.value.applications);
-			else missing = `Could not load the applications. ${appsResult.error.message}`;
+			else missing.push(`Could not load the applications. ${appsResult.error.message}`);
 			if (envsResult.ok) {
 				environments = namesOf(envsResult.value.environments);
 				groups = new Map(
 					(envsResult.value.environments ?? []).map((e) => [e.id ?? '', toColorGroup(e.colorGroup)])
 				);
-			} else missing = `Could not load the environments and their colors. ${envsResult.error.message}`;
+			} else missing.push(`Could not load the environments and their colors. ${envsResult.error.message}`);
 			return '';
 		});
-		if (loaded) pageState.error = missing;
+		if (loaded) pageState.error = missing.join('\n');
 	}
 	void load();
 
@@ -168,7 +168,7 @@
 					<Table.Cell class="min-w-48 whitespace-normal">
 						<a
 							class="font-semibold break-all text-link underline underline-offset-3"
-							href={descriptor.editRoute(header.id)}>{header.name}</a
+							href={descriptor.editRoute(header.id)}>{header.name || '(no name)'}</a
 						>
 						{#if !header.isActive}
 							<div class="mt-1 text-[13px] font-semibold text-muted-foreground">Inactive</div>

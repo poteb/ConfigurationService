@@ -32,8 +32,32 @@ export function rowProblem(row: EditRow, rows: EditRow[], saved: SavedRow | unde
 		if (rows.some((r) => r.id !== row.id && !r.isDeleted && r.name.trim().toLowerCase() === name))
 			return 'This name already exists';
 	}
-	if (isKeyChanged(row, saved) && row.key?.trim() === '') return 'Enter a key or generate one';
+	if (row.key?.trim() === '' && rowState(row, saved) !== 'same') return 'Enter a key or generate one';
 	return '';
+}
+
+/**
+ * The order to save new and renamed rows, one call at a time: a row that gives up a name goes before
+ * the row that takes it. So a save that stops half-way never leaves two rows with one name. Null when
+ * there is no such order, because rows swap their names.
+ */
+export function writeOrder<R extends EditRow>(
+	rows: R[],
+	savedRow: (id: string) => SavedRow | undefined
+): R[] | null {
+	const normal = (name: string | undefined) => name?.trim().toLowerCase();
+	const ordered: R[] = [];
+	let waiting = rows;
+	while (waiting.length > 0) {
+		const free = waiting.filter(
+			(row) =>
+				!waiting.some((r) => r.id !== row.id && normal(savedRow(r.id)?.name) === normal(row.name))
+		);
+		if (free.length === 0) return null;
+		ordered.push(...free);
+		waiting = waiting.filter((row) => !free.includes(row));
+	}
+	return ordered;
 }
 
 /** "New", "Renamed from X. Key changed", "Deleted on save"; empty when nothing changed. */

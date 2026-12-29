@@ -28,5 +28,22 @@ Progress:
 - Built as planned; the differences are at the end of the plan. The preview is removed; it is in the history at 5993d26.
 - The bug of decision 5 is confirmed on the old pages with the mock API: after a failed load, Save sent `keys: []` and `encryptAllJson: false`.
 - Local proof, 2026-12-29: `npm run check` 0 errors (1 old warning in `JsonEditor.svelte`), `npm test` 165 passed, `npm run build` OK, `npm run test:e2e` 179 passed (116 old + 63 new). All eight pages looked at in light and dark mode at 1440 px and 390 px with mock data, and compared with the preview.
+- PR: https://github.com/poteb/ConfigurationService/pull/240. TeamCity build 127 green on b4b06f4.
+- AI PR review of b4b06f4. Opus: 0 blockers, 2 should-fix, 5 nitpicks. Astra (`gpt-6.3-astra`): 3 blockers, 6 should-fix, 1 nitpick. 12 different findings, all accepted; two parts of them rejected:
+
+| # | Severity (reviewer) | Finding | Result |
+|---|---|---|---|
+| 1 | blocker (Astra), should-fix (Opus) | An API key with an extra space counts as not changed, but is stored with the space | Such rows are sent as they are stored; test |
+| 2 | blocker (Astra), nitpick (Opus) | Users: after a role change and a failed reload, the old role cannot be set again | The role is updated at once; test. Rejected part: lock the select during the call; the page shows the stored role after each answer |
+| 3 | blocker (Astra) | Rename A to B plus a new A: a half-way save can store two rows with the name A | Renames go first; a swap of names is refused; tests |
+| 4 | should-fix (Astra) | An OK answer without a list of keys counts as an empty list | It is a failed load, also in Settings; test |
+| 5 | should-fix (Astra) | A renamed API key with an old empty key does not block | It blocks; test |
+| 6 | should-fix (Astra), nitpick (Opus) | Environments: a space at the end locks the two controls | Same rule as the rows; test |
+| 7 | should-fix (Astra) | The buttons of a delete dialog with many long names can be out of view | The text scrolls; test |
+| 8 | should-fix (Astra), nitpick (Opus) | The Users mock accepts wrong methods and roles, and counts admins differently | Corrected. Rejected part: rules for the username and the identity of the user; the client only shows the message of the server, and all tests sign in as anna |
+| 9 | should-fix (Astra) | A configuration with no name has no visible link | "(no name)"; test |
+| 10 | should-fix (Opus), nitpick (Astra) | Settings: Discard keeps the error of a failed save | Cleared; test |
+| 11 | nitpick (Opus) | The delete dialog does not say that the usages are not known | It says so; test |
+| 12 | nitpick (Opus) | Lists: only one of two load errors shows | Both show; test |
 
 ## Questions

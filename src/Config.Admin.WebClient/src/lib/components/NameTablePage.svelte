@@ -8,7 +8,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { createPageState, type PageState } from '#lib/pageState.svelte.js';
-	import { plural } from '#lib/rows/editRows.js';
+	import { plural, writeOrder } from '#lib/rows/editRows.js';
 	import { createRowTable, nameFieldId } from '#lib/rows/rowTable.svelte.js';
 	import { createUsages } from '#lib/usages.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -49,6 +49,12 @@
 	let usagesOf = $state({ id: '', name: '' });
 
 	const deleted = $derived(table.changed.filter((row) => row.isDeleted));
+	const writes = $derived(
+		writeOrder(
+			table.changed.filter((row) => !row.isDeleted),
+			table.savedRow
+		)
+	);
 
 	const load = () =>
 		page.run(async () => {
@@ -66,6 +72,11 @@
 
 	function requestSave() {
 		if (!table.canSave || saving) return;
+		if (!writes) {
+			page.error =
+				'Two or more rows swap their names. Give one of them another name and save. Then give it the name that you want, and save again.';
+			return;
+		}
 		if (deleted.length > 0) deleteOpen = true;
 		else void save();
 	}
@@ -74,7 +85,7 @@
 	async function save() {
 		saving = true;
 		page.error = '';
-		const pending = [...deleted, ...table.changed.filter((row) => !row.isDeleted)];
+		const pending = [...deleted, ...(writes ?? [])];
 		let done = 0;
 		for (const row of pending) {
 			const result = row.isDeleted
@@ -103,7 +114,12 @@
 		if (deleted.length > MAX_NAMES) names.push(`${deleted.length - MAX_NAMES} more`);
 		return (
 			`${names.join(', ')}. Configurations and secrets lose ${deleted.length === 1 ? 'it' : 'them'}. ` +
-			'This cannot be undone. The number of configurations does not include secrets.'
+			'This cannot be undone. ' +
+			(usages.state !== 'ready'
+				? 'The number of configurations that use a row is not known now.'
+				: deleted.some((row) => usages.of(row.id).length > 0)
+					? 'The number of configurations does not include secrets.'
+					: '')
 		);
 	});
 
