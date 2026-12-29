@@ -70,3 +70,4 @@ Progress:
   - The Admin API log has no errors today.
 
 ## Questions
+- Step: human verification in prod and the merge (shared steps 12 and 13). Branch: `DARK-66-admin-pages-redesign`. PR: https://github.com/poteb/ConfigurationService/pull/240. Does prod pass, and may the agent merge?
